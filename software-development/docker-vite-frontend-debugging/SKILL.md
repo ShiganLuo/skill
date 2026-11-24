@@ -2,7 +2,7 @@
 name: docker-vite-frontend-debugging
 description: Use when Docker Vite frontends show a blank page.
 tags: [vue, vite, docker, nginx, blank-page, runtime, debugging]
-related_skills: [systematic-debugging, safe-file-editing]
+related_skills: [debugging, safe-file-editing]
 ---
 
 # Docker + Vite Frontend Debugging

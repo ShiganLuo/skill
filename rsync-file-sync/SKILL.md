@@ -77,6 +77,21 @@ rsync -a $T/src/ $T/dest;  find $T/dest -mindepth 1   # 源带斜杠 → dest/a.
 
 注意：不带 `--delete` 时两边只增不删（并集语义）；要清掉对端多余文件才加 `--delete`。**给既有备份首次加 `--delete` 必须走删除审计流程**：干跑 → 删除集分类核验（移动/淘汰/垃圾 vs 唯一副本）→ 合成样例实测 protect/exclude 保护语义 → 单独向用户要执行确认再真跑；干跑有权限错误时删除清单会截断、不可信。完整步骤、exit 23 排查与 exFAT 簇 slack 陷阱见 `references/delete-audit-workflow.md`。
 
+## 只同步特定模式文件（include/exclude 过滤）
+
+规则模型是 **first-match-wins**：每个条目按规则顺序逐条裁决，第一条命中的生效。由此推出两个坑（2026-11 实测复现）：
+
+- `--include='*.png' --exclude=''*''` 只捞到顶层 png：子目录被 `*` 剪掉，下钻机会都没有 → 表现为"只下载了空目录"（根目录总是创建）
+- `--exclude='*'` 靠前会让后面的 include 全成死规则
+
+正确写法（顺序即优先级）：
+
+```bash
+rsync -avz --include='*/' --include='*.png' --exclude='*' --prune-empty-dirs SRC DST
+```
+
+`*/` 只匹配目录、负责放行下钻；`--prune-empty-dirs` 防止无匹配文件的空目录树。多模式并排列 include；规则一多就改用 `--filter='merge rules.f'`（每行 `+ 模式`/`- 模式`）。
+
 ## 验证清单
 
 1. `bash -n` 语法检查

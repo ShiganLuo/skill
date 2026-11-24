@@ -176,3 +176,5 @@ sample    purity  ploidy  shift   mse_cal  risk    risk_s  pu100  risk_th
 5. **Duplicate rows in annotation CSV**: The `{sample}.tumor.cnvkit.anno.csv` can have duplicate rows for the same exon (one per splice variant annotation). Deduplicate by `(Gene, ExonStart, ExonEnd)` before counting.
 
 6. **Empty segments file**: `tumor/{sample}.segments.txt` may be empty (header only) while the actual segments are in `tumor/risk1.1/{sample}.segments.txt`. Always check both locations.
+
+7. **Verify non-2 CN segments are real autosomal events before dosage or burden analysis**: WES CNVkit output commonly reports male chrX/chrY/chrM hemizygous calls (cn=1) and unplaced scaffold (GL*/JH*) noise bins (cn=3–5) as gain/loss — burden tables counting "gain/loss segments" and "altered length" are inflated by these while they carry zero dosage biology. Filter to assembled autosomes first; if nothing remains, "no autosomal CNV" IS the result and CNV-expression dosage consistency is untestable, not merely empty.

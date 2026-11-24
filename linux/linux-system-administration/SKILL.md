@@ -109,6 +109,33 @@ sudo usermod -s /bin/bash username
 
 After changing, `su - username` will use bash automatically.
 
+### pgrep/pkill -f self-match pitfall
+
+`pgrep -f "pattern"` / `pkill -f "pattern"` match the pattern against EVERY
+process command line — **including the shell currently running your command**
+when the pattern string appears in it (e.g. `pkill -f "user-data-dir=/path"`
+inside a script line that itself contains that text). Consequences:
+
+- `pgrep -f "x" && echo found` prints nothing useful because it also counts
+  the pgrep itself (or, with `pkill`, the shell kills itself: exit code
+  **-15 / 143**, output truncated).
+- Symptom: "still running" after a successful kill, or your own terminal
+  dying mid-command.
+
+Safe patterns:
+
+```bash
+# Bracket trick — the grep process won't match its own [p] pattern
+ps aux | grep "[u]ser-data-dir.*xhs" | grep -v grep
+
+# Or filter out self by PID
+pgrep -f "pattern" | grep -v "^$$\$"
+```
+
+Never chain `pkill -f <text-present-in-your-own-command>` inside a
+one-liner; verify cleanup with the bracket-trick `ps | grep` in a SEPARATE
+call.
+
 ## Service Management
 
 ### List all services

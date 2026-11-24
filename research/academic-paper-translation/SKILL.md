@@ -1,6 +1,6 @@
 ---
 name: academic-paper-translation
-description: "Translate academic PDFs to Chinese markdown for Obsidian. Also: generate Chinese academic theses as .docx."
+description: "Use when translating academic literature/papers (每次翻译学术文献默认触发). Translate PDFs to Chinese markdown for Obsidian under 8 mandatory rules. Also: generate Chinese academic theses as .docx."
 version: 1.0.0
 author: Hermes Agent
 license: MIT
@@ -15,18 +15,18 @@ metadata:
 
 Translate academic PDF papers into structured Chinese markdown notes, typically appended to existing Obsidian notes with YAML frontmatter.
 
-## User's Formatting Requirements (MANDATORY)
+## 翻译要求（MANDATORY，用户原文，每次翻译学术文献默认触发）
 
-All eight rules must be followed exactly:
+八条规则必须全部遵守：
 
-1. **Complete translation**: Translate abstract, introduction, results, discussion, and methods sections fully
-2. **Figure cross-references**: Preserve ALL references to figures (Fig. 1a, Fig. 2b, etc.) with original numbering and citation format
-3. **Abbreviations**: Do NOT translate abbreviations (SMAC-seq, ATAC-seq, Fiber-seq, ChIP-seq, NMI, etc.)
-4. **LaTeX formulas**: Use `$...$` for inline, `$$...$$` for block. No extra `$` signs
-5. **Heading level**: Start from `###` (third-level) as the highest heading. Never use `#` or `##` for the translation
-6. **Paragraph spacing**: One blank line between every paragraph
-7. **No extra links**: Do not add any hyperlinks not in the original
-8. **Literature cross-references**: Preserve original citation numbering (e.g., $^{1-3}$, $^{4,5}$)
+1. 完整翻译该文献摘要、引言、结果、讨论、方法部分内容
+2. 保留文中所有对图片（Figure）、子图（Fig. 1a、Fig. 2b 等）的交叉引用，并在译文中保持原有编号和引用格式。
+3. 缩写不翻译
+4. 输出格式使用 Markdown，公式采用 LaTeX 语法，行内公式用 `$` 包裹，非行内公式用 `$$` 包裹，不要有多余 $。
+5. Markdown 标题从三级标题（`###`）作为最高级标题开始。
+6. 所有段落之间留一空行以保证排版清晰。
+7. 不允许额外添加链接导致排版问题
+8. 保留文献交叉引用，并在译文中保持原有编号和引用格式。
 
 ## Workflow
 
@@ -79,17 +79,16 @@ Do NOT use heredoc append (`cat >> ... << 'EOF'`) — it can timeout on large co
 Do NOT use `patch` to append — it's fragile for large additions.
 Do NOT use `terminal` with `python3 -c "..."` for large translations — it can timeout or get BLOCKED.
 
-The best approach is `execute_code` with `hermes_tools`:
+The best approach is `execute_code` with **raw Python file I/O** (NOT `hermes_tools.read_file` — see pitfall 14):
 
 ```python
-from hermes_tools import read_file, write_file
-
-existing_content = read_file(target_path)["content"]
-translation = "..."  # full translated content
-write_file(target_path, existing_content + "\n\n---\n\n" + translation)
+target = '<target_path>'
+existing = open(target, encoding='utf-8').read()   # raw open() — no line prefixes
+translation = '...'  # full translated content (or open() a temp .md written by the write_file tool)
+open(target, 'w', encoding='utf-8').write(existing.rstrip() + '\n\n' + translation)
 ```
 
-This avoids terminal timeouts entirely — `execute_code` runs with a 5-minute timeout and 50KB stdout cap, which is sufficient for any single paper translation.
+This avoids terminal timeouts entirely — `execute_code` runs with a 5-minute timeout and 50KB stdout cap, which is sufficient for any single paper translation. `hermes_tools.write_file` writes clean content and is safe; only `hermes_tools.read_file` is unsafe for concatenate-then-write.
 
 ### Step 5: Verify
 
@@ -121,7 +120,7 @@ For generating Chinese academic theses (硕士/博士论文) as .docx files, see
 
 ## Pitfalls
 
-1. **Terminal timeout**: `terminal` commands with large Python -c strings (especially embedding full translations) can timeout or get BLOCKED. Always use `execute_code` with `hermes_tools` for the read+write step — it runs with a 5-minute timeout and handles large content reliably.
+1. **Terminal timeout**: `terminal` commands with large Python -c strings (especially embedding full translations) can timeout or get BLOCKED. Use `execute_code` for the read+write step (5-minute timeout, handles large content) — but read files with raw `open()`, not `hermes_tools.read_file` (pitfall 14).
 2. **Heredoc timeout**: Large heredocs in `terminal` can timeout. Always use `write_file` instead.
 3. **Heading level**: User explicitly wants `###` as max level. The existing note may have `## 主要内容` — do NOT change existing headings, only ensure new translation starts at `###`.
 4. **Frontmatter preservation**: NEVER overwrite or modify the YAML frontmatter. Read it, keep it, append after it.
@@ -152,6 +151,10 @@ For generating Chinese academic theses (硕士/博士论文) as .docx files, see
     - **Genuinely remaining** = `comm -23 <bib_keys> <obsidian_keys>` — typically 0-10 citekeys once a corpus is "done"
     - **Orphan notes** = `comm -13 <obsidian_keys> <bib_keys>` — citekey was renamed (a→b suffix), deleted, or never existed; flag for cleanup, don't translate
     - The script [scripts/translation-status.sh](scripts/translation-status.sh) computes all three numbers in one shot. Run it before answering any "what's the translation progress?" question.
+
+14. **`hermes_tools.read_file` corrupts concatenate-then-write** (2026-11 verified on `@wangRoleGranulosaCells2025.md`): its `content` field carries `N|` line-number prefixes (same display format as the `read_file` tool). Reading the existing note with it, appending the translation, and writing back produced a file where every line was `N|text` — frontmatter no longer parsed (`txt.startswith('---')` returned False) and headings were unfindable (`1|1|---` double prefixes). Detection: `sum(1 for l in lines if re.match(r'^\d+\|', l)) > 0`. Repair: rebuild via raw `open()` with the frontmatter reconstructed byte-exact, then re-verify headings, `$` pairing, figure-ref counts. Rule: inside `execute_code`, use built-in `open()` for any file you will read-and-write-back; `hermes_tools.write_file` alone is safe.
+
+15. **Delegating translation to leaf subagents fails on 90s non-streaming backends** (2026-11 verified, 3/3 batches failed, zero output): the delegation harness calls the model non-streaming with a 90s threshold; a subagent turn that generates a big translation (write_file with multi-KB content, or a long final answer) times out 3× and dies, and subagents burn their iteration budget (~13–18 calls) exploring the source before writing anything. Fix: translate orchestrator-side (main conversation streams, no 90s cap), in `write_file` slices of ≤2,500 chars to `/tmp/salinas_parts/mNN_XX.md`, then concatenate with raw `open()` and append to the note. Pre-clean the source first: strip page headers/figure-internal junk (runs of <25 words), relocate column-interleaved blocks (pymupdf extraction of 2-column Nature PDFs is out-of-order — sentences cut at block boundaries must be rejoined), and extract figure legends into their own file so prose reads coherently. `read_file` truncates long lines at ~2,000 chars — for pre-cleaned single-line paragraphs, fetch missing middles via `execute_code` printing `line[1900:]`.
 
 ## Verification Contract (Orchestrator-Side)
 

@@ -80,15 +80,12 @@ AI coding agent 的编排与委派，多 agent 并行工作流。
 | chipseq-peak-calling-workflow | ChIP-seq peak calling 子流程 |
 | cnc-sta-report-merger | 多样本基因检测报告合并 |
 | msi-detection | 微卫星不稳定性 (MSI) 检测 |
-| msi-detection-analysis | MSI 检测端到端分析流程 |
-| msi-detection-pipeline | MSI 检测工作流构建、评估、部署 |
 | ngs-data-download | 从 ENA/SRA/GEO 下载测序数据 |
 | omics-workflow-data-prep | Omics Snakemake 工作流的数据与配置准备 |
 | omics-workflow-test | 工作流 dry-run 测试 |
 | python-scientific-plotting-scripts | 出版级 Python 绑图脚本编写与重构 |
 | scanpy-scrnaseq-reclustering | Scanpy scRNA-seq 重聚类（Nature 标准） |
 | snakemake-module-config | Snakemake 配置流转机制 |
-| snakemake-omics-workflow | Omics Snakemake 工作流的模块添加与维护 |
 | telomere-centromere-longread | PacBio HiFi/Nanopore 端粒着丝粒长度分析 |
 
 ## computer-use
@@ -186,7 +183,6 @@ GitHub 工作流——PR、Issue、Code Review、CI/CD。
 
 | Skill | 说明 |
 |-------|------|
-| codebase-inspection | pygount 代码量、语言占比、注释比分析 |
 | github | GitHub 全流程指南（gh CLI + REST API） |
 | github-auth | GitHub 认证配置（HTTPS token、SSH key、gh login） |
 | github-code-review | PR review：diff、inline comment |
@@ -377,12 +373,10 @@ Snakemake 管道配置修改——硬编码值替换为配置驱动，附基因�
 | spring-vue-admin-crud-alignment | Spring/Vue 后台 CRUD 接口对齐 |
 | spring-vue-fullstack-patterns | Spring Boot + Vue3 全栈模式与陷阱 |
 | subagent-driven-development | 子 agent 驱动开发（2 阶段审查） |
-| systematic-debugging | 4 阶段根因调试 |
 | test-driven-development | TDD：RED-GREEN-REFACTOR |
 | vue3-deployment | Vue3 多项目部署（Docker、favicon、资源） |
 | vue3-element-plus-integration | Element Plus 集成（CSS、upload auth、dialog） |
 | vue3-frontend-debugging | Vue3 组件交互 bug 诊断 |
-| writing-plans | 实现计划编写（零上下文假设） |
 
 ## standalone
 
@@ -390,7 +384,6 @@ Snakemake 管道配置修改——硬编码值替换为配置驱动，附基因�
 
 | Skill | 说明 |
 |-------|------|
-| computer-use | 桌面后台自动化 |
 | dogfood | Web 应用探索性 QA |
 | linux-hardware-troubleshooting | Linux 硬件诊断（音频、WiFi） |
 | matplotlib-significance-brackets | matplotlib 显著性标注 |

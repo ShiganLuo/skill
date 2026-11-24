@@ -8,7 +8,8 @@ import re
 import sys
 
 BASE = 88.60  # kg, 2026-10-11
-MD = '/home/<USER>/Work/<USER>/work/笔记/Schedule/长期计划/减肥计划.md'
+import os
+MD = os.path.expanduser('~/Work/luosg/work/笔记/Schedule/长期计划/减肥计划.md')
 
 txt = open(MD, encoding='utf-8').read()
 

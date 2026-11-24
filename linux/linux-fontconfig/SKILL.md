@@ -95,6 +95,8 @@ Default values (set in 10-xx conf files):
 
 ## Pitfalls
 
+- **终端光标与实际位置错位（CJK）**：主字体无中文字形时回退到比例字体 Noto Sans CJK，汉字宽 = 1.661 个拉丁格（1.0em/0.602em，非整数），逐字累计漂移，回车后回改全错位。判定：PIL 量 `getlength('中')/getlength('M')` ≠ 2.0。修复：`~/.config/fontconfig/conf.d/99-monospace-cjk.conf` 把 monospace 强绑定到 **Noto Sans Mono CJK SC**（汉字恰 2.000 格，内嵌于 NotoSansCJK ttc，fc-list :spacing=100 查不到要用 fc-list :lang=zh），Konsole 另加 profile `Font=Noto Sans Mono CJK SC,10,-1,5,50,0,0,0,0,0`；**运行中的 Konsole 文件改动不生效**，须在 设置→编辑当前配置方案→外观→字体 里选一次（即时生效）或重启 Konsole。bash readline 和 prompt_toolkit 都按 wcwidth=2 格算汉字，字体不齐则两处输入框一起错位。
+
 - **matplotlib has its own font cache** (`~/.cache/matplotlib/`). Installing new fonts requires deleting this cache separately from `fc-cache`.
 - **reportlab and Pillow do NOT use fontconfig**. They need explicit file paths — no amount of `fc-cache` fixes helps.
 - **Docker containers need `libfontconfig1`** even if fonts are installed. Without it, fontconfig can't function.

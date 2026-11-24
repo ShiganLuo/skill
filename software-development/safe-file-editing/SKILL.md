@@ -6,7 +6,7 @@ description: >-
   recovery procedures, and batch-edit safety. Trigger: any session that
   modifies source code files, config files, or structured documents.
 tags: [hermes-tools, file-editing, safety, pitfall, vue, patch]
-related_skills: [full-stack-model-migration, systematic-debugging]
+related_skills: [full-stack-model-migration, debugging]
 ---
 
 # Safe File Editing with Hermes Agent

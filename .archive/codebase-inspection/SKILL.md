@@ -1,5 +1,5 @@
 ---
-name: codebase-inspection
+name: codebase-management
 description: "Inspect codebases w/ pygount: LOC, languages, ratios."
 version: 1.0.0
 author: Hermes Agent

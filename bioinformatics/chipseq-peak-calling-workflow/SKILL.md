@@ -80,5 +80,5 @@ sample_ip_input_map:
 - MACS3 module expects BAM at `indir/{sample_id}/{sample_id}.sorted_markdup.bam` (markdup BAM from gatk_prepare, NOT raw BAM)
 - HOMER annotatePeaks.pl requires GTF with gene annotations
 - FRiP score uses `bedtools intersect -u` (not -c) to count unique reads
-- MACS3 `cutoff_analysis`: when `true`, the module must append `--cutoff-analysis` to the cmd list. A common bug is logging the flag but forgetting to append it (see snakemake-omics-workflow pitfall #14)
+- MACS3 `cutoff_analysis`: when `true`, the module must append `--cutoff-analysis` to the cmd list. A common bug is logging the flag but forgetting to append it (see omics-script-engineering pitfall #14)
 - After running cutoff_analysis, interpret results with `references/cutoff_analysis_guide.md` — includes column meanings, elbow point detection, and threshold selection guide

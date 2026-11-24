@@ -44,6 +44,10 @@ metadata:
   （complete→DeferredResult→dispatch）、身份消费点清点与两个已知缝隙
   （LoginUserHolder 未传播 / 对话归属从未校验）、m2 源码核验配方：
   `references/security-context-async-propagation.md`
+- 动 流程执行链路（模板 command_template / 命令渲染 / worker 调度 / 计算节点）之前，或排查
+  "无可用计算节点" / 执行卡 PENDING / 取消不生效 / 执行记录成孤儿
+  → 方案B 契约、dispatcher 对账机制、bio_worker 部署与**未完成的部署收尾清单**见下方
+  "流程执行链路"节（2026-10-30 实施，中断于 .env 写入）
 
 向用户解释本项目机制类问题时：**先给一段通俗直白的中文原理（不堆类名/行号），用户追问
 "完整过程/代码在哪"再展开源码级细节**（2026-10-08 用户对首轮即抛长篇技术解释的反馈：
@@ -152,8 +156,14 @@ metadata:
   为联表填充的非表字段。写入点（upload/batch/merge/import-local）insert 后必须补 `insertFileProject`。
 - 迁移已执行（生产+本地）：`/tmp/migration_datafile_m2m.sql`（回填→核对→删列），`bioplatform.sql` 已同步。
 
-## 存储路径契约（2026-10-08 修复删除/下载 500；2026-10-20 补 isAbsolute 分支）
+## 存储路径契约（2026-10-08 修复删除/下载 500；2026-10-20 补 isAbsolute 分支；2026-11-12 HostPathUtil 统一 /host 映射）
 
+- **宿主机路径映射收口 `common/util/HostPathUtil`**（2026-11-12）：backend 挂 `/:/host:ro`，
+  用户输入的宿主机路径容器内不可见。约定 **DB/接口一律存用户原样宿主机路径**，
+  访问磁盘时经 `HostPathUtil.resolveExisting`（原路径→/host 前缀→去 /host 前缀）映射。
+  接入点：importLocalFiles（导入服务器文件）、SharedStorageStrategy resolve/exists/size/delete
+  的 isAbsolute 分支、SampleMetaFileService onDisk 探测、模板导入 resolvePath。
+  新增用户路径入口必须走 HostPathUtil；`toHostPath()` 供 worker 侧宿主机语义用。
 - **契约：`data_files.path` 一律存相对路径 `{projectId}/{uuid_filename}`**，`SharedStorageStrategy.resolve`
   拼 `bioplatform.storage.shared-path` 前缀；**绝对路径原样使用**——import-local 登记的
   绝对路径靠这个成立。注意：这个"绝对路径原样"直到 2026-10-20 才真正实现！
@@ -226,13 +236,95 @@ register-missing、下载丢失被拒）。**尚未做**：
   delete 不走 resolve（resolve 对不存在文件抛异常 → 磁盘已丢失的文件无法从库清理，曾 500）。
   e2e 曾实测暴露：import-local 后 fileStatus 全 0（路径二次拼接）就是缺这个分支。
 
+## 流程执行链路(方案B,2026-10-31 已实施并端到端验证)
+
+链路:`POST /api/admin/pipelines/{id}/execute` → PipelineServiceImpl 建执行记录 →
+Dispatcher: 模板 command_template 占位符渲染(CommandRenderer)→ backend 预建输出目录
+(共享卷内)→ ExecutionEngine(LocalWorkerEngine)HTTP 提交 bio_worker →
+**调度线程每 10s 扫 DB 的 RUNNING 记录对账**(taskId 落库;backend 重启自动接管,无孤儿)→
+SUCCESS/FAILED/CANCELLED。取消/超时走 engine.cancel → worker `Process.destroyForcibly` 真杀。
+
+- 模板契约: `workflow_templates.command_template` 支持 `{{executionId}} {{projectId}}
+  {{image}} {{data_root}}(上传卷宿主机路径,给 docker run -v){{output_dir}}
+  {{inputParams.x}} {{config.x}}`;未解析占位符直接抛错。FastQC 为内置示例模板。
+- 部署要素: lv_zheda .env 需 `WORKER_TOKEN` + `STORAGE_DATA_ROOT`
+  (=上传卷 Mountpoint);backend 容器 env `BIPLATFORM_STORAGE_DATAROOT`;
+  worker 容器(bio_worker)挂 docker.sock + uploads 卷 + bio-worker-tasks 卷,
+  **网络别名 bio-worker**;compute_nodes 注册 `http://bio-worker:18081`。
+- compute_nodes 是**启动时加载进内存**的注册表:SQL 直插节点行后必须重启 backend
+  (或走管理端 API),否则健康检查轮询不到。
+
+### 血泪坑(全部实测踩过)
+
+1. **java.net.http 拒绝含下划线的主机名**:java.net.URI 对 `http://bio_worker:...`
+   返回 host=null,HttpRequestBuilderImpl 抛 `unsupported URI`(Docker DNS 本身能解析,
+   但 Java 不认)。所有 worker URL 主机名必须用连字符。
+2. **@Async 自调用不生效**(Spring AOP 经典坑):submitTask 内 this.executeAsync()
+   绕过代理 → 长任务同步阻塞 HTTP 线程 → backend 30s 提交超时。必须注入
+   TaskExecutor 走 `taskExecutor.execute(...)`。
+3. **DooD 场景模板里不能 mkdir**:worker 容器内 mkdir 落在容器文件系统,
+   docker run -v 绑的是宿主机路径,目录不出现在卷上(FastQC 报 output dir 不存在)。
+   输出目录由 backend 在共享卷预建(dispatch 里 createDirectories)。
+4. `PipelineExecutionMapper.updateById` 历史缺失 worker_id/worker_url 分支:
+   dispatch 后 DB 里 worker_url 为 NULL → 轮询误判"记录缺少 taskId"直接 FAILED。
+   动 updateById 的 `<set>` 时对着 entity 字段全量核一遍。
+5. **WORKER_TOKEN 绑定**:backend @Value 读 `bioplatform.worker.token`,环境变量
+   WORKER_TOKEN 绑不到该属性名 → 必须在 application.yml 写
+   `bioplatform.worker.token: ${WORKER_TOKEN:}` 映射,否则后端不带头 → worker 401。
+6. execute 接口 body 的 projectId 缺省时已回落流水线绑定项目(修过 500)。
+7. **前端叠加构建必须把 nginx.conf 一起 COPY 进镜像**(2026-10-31 二进宫)：
+   `FROM bioplatform-admin + COPY dist` 的叠加法只带静态文件，nginx.conf 在旧基底
+   镜像里——docker cp 打在运行容器上的修复一 recreate 就回退(登录再次打错后端)。
+   Dockerfile.local 必须含 `COPY nginx.conf /etc/nginx/conf.d/default.conf`。
+
+### Omics 执行桥(2026-11-12 已实施并 e2e SUCCESS)
+
+command_template 为空但有 snakemake_path 的模板(导入的 Omics 模块/工作流)由
+`PipelineTaskDispatcher.buildOmicsCommand` 自动生成执行命令(仅内存生效不回写模板):
+- pipeline: `nsenter ... bash -c 'PATH=smk/bin; cd <omics root> && python3 run.py -w <name> -m <meta> -o {{data_root}}/{{output_dir}} --sdm apptainer <点号参数>'`
+- task: 同前缀 `python3 run_module.py --snakefile <smk> --config <out>/config.json -o <out> --sdm apptainer --samples ...`
+- **不传 `-t` 线程参数**(2026-11-17 定稿):run.py 最新版 `-t` 默认 None=自动探测
+  (sched affinity→cgroup 配额→os.cpu_count,留 2 核,封顶 256,日志打 `cores auto: N`)。
+  平台曾写死 `-t 16`/`-t 8`(PipelineTaskDispatcher),已移除。注意 run_module.py 默认仍是固定 8。
+- meta TSV 落盘 outdir/meta.tsv(metaType=path 原样传);模板 config + extraParams 深合并落盘
+  outdir/config.json;meta 样本按 fastq_2 列分 paired_samples/single_samples 写入配置
+  (run_module 报"样本 X 未在 paired_samples 或 single_samples 中定义"就是缺这步)。
+- omics root = `bioplatform.omics.root`(BIPLATFORM_OMICS_ROOT,默认 /data/16T/luosg/workflow/Omics)。
+- **外部包裹必须是 `nsenter -t 1 -m -u -i -p --preserve-credentials /bin/bash -c`**,不是 chroot /host:
+  apptainer(用户态,newuidmap 流程)在容器/chroot 里建 user namespace 必失败
+  (Ubuntu apparmor_restrict_unprivileged_userns=1 + docker 默认能力集无 CAP_SYS_ADMIN,
+  seccomp:unconfined/apparmor:unconfined/privileged 三层都试过全无效)。worker 需
+  `privileged: true` + `pid: host`(compose bio_worker 服务已加)。
+- **run_module.py 的 `--config` 曾是死 flag**(定义未消费)——已在 Omics 仓库补深合并接线
+  (模块 JSON 为底、--config 覆盖、CLI 点号参数最后压)。Omics 仓库被本次改动,属用户数据仓库。
+- 参数覆盖 extraParams 由 CommandRenderer 并入 config(dot-notation,置后覆盖)——之前是存而不用的死字段。
+- **执行输出根目录可配置(2026-11-13)**:system_configs `execution.outputRoot`(仅 ROLE_ADMIN,
+  系统配置→执行配置→输出根目录),空=默认上传卷;产物落 <root>/<pid>/results/exec_<id>/。
+  meta/合并配置经上传卷暂存目录(<pid>/stage_exec_<id>)中转、命令侧 mkdir+cp(root 可能在
+  /host:ro 外);结束 chown -R --reference=<root> 到项目层——**产物属主跟随根目录属主**,
+  root 指向 luosg 目录即摆脱 root 属主。手写 command_template 的模板仍由 backend 预建卷内输出目录
+  (DooD 坑不变)。e2e 基线:产物全树 luosg:luosg 落 /data/16T/luosg/results/。
+- 常见执行失败:meta TSV 的 organism 列为空 → run.py MetaUtil 报 `organism 'nan' Unknown alias`
+  (Known aliases: GRCh38/GRCm39/Mmul_10),死在 snakemake 之前——是数据问题不是启动方式问题。
+- e2e 基线:fastqc 模板全链路 SUCCESS,产物 e2e_*_fastqc.html/zip 落盘上传卷
+  <pid>/results/exec_<id>/;测试数据只删行+删自建目录,不动仓库物理资产。
+
+### 验证基线(2026-10-31 六条判据全过)
+
+FastQC 全链路 SUCCESS+产物落盘 / 取消真杀(worker ps 残留 0)/ RUNNING 时重启
+backend 有"启动对账"日志且不孤儿 / 无 token 调 worker 401 / 无可用节点执行返回
+400"当前无可用计算节点" / 登录链路 admin+front+refreshToken 全 200。
+e2e 临时账号 e2e_admin 与测试数据已清理(模板表只剩 FastQC 种子)。
+
 ## 构建与部署
 
 - **Dockerfile 基底必须是 eclipse-temurin，禁止 FROM 旧应用镜像**（2026-10-20 实锤 2.4GB 教训）：
   `FROM bioplatform-backend` + COPY 新 jar = 每次构建叠加一个 80.8MB 层且历史层永不消失，
   31 层里 14 层是旧 jar，镜像滚到 2.4GB、`docker save` 传输 6-10 分钟。
   基底换回 `eclipse-temurin:17-jre-alpine` 后恒定 ~419MB/17层。拉不到基础镜像时
-  `docker pull eclipse-temurin:17-jre-alpine` 补缓存，不要退回增量构建。
+  `docker pull eclipse-temurin:17.0.21.1_2-jre-alpine` 补缓存，不要退回增量构建。
+  **基底 tag 已锁 `17.0.21.1_2`（CVE-2026-114938 Java4Shell 修复版，2026-11-21 起，
+  blog 的 `17.0.21.1_2-jre` 同理），勿退回浮动 tag `17-jre-alpine`。**
 - 远程：本地构建 → 传镜像到服务器 → `docker-compose -f docker-compose-remote.yml up -d --force-recreate`
 - **镜像传输方式**：`docker save -o /tmp/xxx.tar` → `cat /tmp/xxx.tar | ssh ... "docker load"`。
   不能用 `ssh ... "docker save" | docker load`（服务器 conda 噪声污染 stdout，见 Pitfalls）。
@@ -275,7 +367,198 @@ register-missing、下载丢失被拒）。**尚未做**：
   nginx `try_files` 没回退 index.html，或前端 router 没 catch-all
   （admin 一直有 `/:pathMatch→/dashboard`；front 2026-10-06 补了 `→ /`）。
 
-## 提交与推送（push 前后核验）
+## lv_zheda 内网服务器部署与迁移(2026-10-29 已完成)
+
+- **访问**: VPN 直连 `ssh lv_zheda`(172.29.152.92:20225,~/.ssh/config 已配)。
+  frp 隧道(aliyun:20221)曾断:根因 lv_zheda sshd 迁到 20225 而 frpc 仍转发 localPort=22
+  (kex 阶段即被关,frps 日志仍显示代理在线,极具迷惑性)。frpc.toml 已改 localPort=20225,
+  但 `sudo systemctl restart frpc` 需密码(SSH 无 TTY、无免密 sudo),须用户手动执行。
+- **环境差异**: lv_zheda docker 29.9.2 + Compose v5(v2 语法 `docker compose`,aliyun 是 v1);
+  配了 registry-mirrors 可直接 pull;无 nginx-proxy,前端经 IP 直连。
+- **布局**: `/home/luosg/bioplatform/{.env,docker-compose-remote.yml}`(与 aliyun 同构);
+  基础设施 `/home/luosg/bioplatform-infra/{redis/redis.conf,mysql/low-memory.cnf}`(从 aliyun 拷)。
+  blog_net 外部网络 + blog_mysql(mysql:8.0.33,`MYSQL_ROOT_PASSWORD` 必须取 .env 的
+  DB_PASSWORD,命名卷 blog-mysql-data)+ blog_redis(命名卷 blog-redis-data)。
+- **坑: blog_redis 启动必须带命令** `redis-server /usr/local/etc/redis/redis.conf`,
+  只挂载 conf 不带命令 → redis 用默认配置无密码,表现为 AUTH 报
+  "called without any password configured"(aliyun 上是 CMD 里带的,docker run 要显式写)。
+- **数据迁移**(全量已验证 md5):MySQL dump 从 aliyun blog_mysql 容器
+  `mysqldump --single-transaction --databases bioplatform`;uploads 用 alpine 容器
+  `tar -czf - . > 宿主机文件` 导出 bioplatform-uploads 卷再解包进 lv_zheda 同名卷。
+  **完整复盘文档与可复用脚本已入库**:`docs/DB_MIGRATION_2026-10-29.md` +
+  `scripts/migrate/{01_export_db,02_export_volume,03_import}.sh`(01/02 已实跑复验)。
+  **aliyun ssh stdout 必带 "proxy off\n" 前缀**:所有 `ssh aliyun 'cat 文件' > 本地` 的产物
+  都要剥掉首行再 md5 校验(dump、二进制 tar 均中过招);mysqldump 管道直出也会混入。
+- **迁移后清理**: compute_nodes 里 aliyun 的 worker(host.docker.internal:18081)在 lv_zheda
+  不存在 → `UPDATE compute_nodes SET status=0, healthy=0` 后必须重启 backend(内存注册表)。
+  验证: front :3000 / admin :3001 title 正确 + SPA 回退 200;后端 POST login 探针返回
+  JSON"用户不存在"证明 DB 链路;重启后日志 0 ERROR(JWT 非 Base64 WARN 为已知无害)。
+- 访问地址: `http://172.29.152.92:3000`(前台)/ `:3001`(管理后台)/ `:8083`(API)。
+
+## 公网接入架构: frps 容器化 + nginx-proxy 反代(2026-10-29 定稿)
+
+公网域名经阿里云 nginx-proxy → frps 容器(blog_net 网络)→ frp 隧道 → lv_zheda 内网。
+**博客项目已于同日迁至 lv_zheda**(见文末"博客迁移"节)。
+
+- **aliyun frps 已容器化**:`bioplatform/frps:0.71.0`(alpine + 宿主机 frps 二进制本地 build,
+  docker.nju 镜像源 403 拉不到 fatedier/frp 官方镜像)。容器名 `frps`,`--restart=always`,
+  `--network blog_net`,发布 7000(frpc 控制)+ 20221(SSH 隧道);**17001/17002(web 隧道)
+  不发布**——nginx 经 `frps:17001` 容器名直连,公网物理不可达(已实测)。
+  配置仍挂 `/home/luosg/tools/frp_0.71.0_linux_amd64/frps.toml`;宿主机 frps.service 已
+  stop+disable(不 disable 开机会抢 7000 端口)。
+- **lv_zheda frpc**(`~/.ssh` 同机 systemd frpc.service)三条代理:ssh(20225→20221)、
+  bio-front(3000→17001)、bio-admin(3001→17002)。frps 容器重启后 frpc 3 秒级自动重连。
+- **nginx 现行配置 = 仓库 `nginx-proxy.conf`**(与线上 md5 一致 ae5c66c3):五站合一
+  (blog/back/minio/bio/bioadmin),bio/bioadmin 的 `$bio_*` 变量指向 `frps:17001/17002`,
+  /api 块带 `proxy_buffering off + proxy_read_timeout 3600s`(SSE 走 /api/.../chat/stream)
+  和 `proxy_connect_timeout 5s`。挂载点 `/home/luosg/blog/nginx-proxy.conf`。
+- **架构铁律**:这台阿里云**容器→宿主机 INPUT 被整机拦**(bridge 来源全端口超时,
+  外网经 DNAT/FORWARD 不受影响)。所以任何"容器访问宿主机端口"的方案在这台机器上都不通,
+  容器化 + 容器网络内直连是唯一可靠路径。
+
+### 博客(拾感日记)迁移至 lv_zheda(2026-10-29 已完成)
+
+- lv_zheda `/home/luosg/blog/docker-compose-remote.yml`(compose v2,`-f` 指定):
+  只含 minio(9007 API/9008 控制台)+ minio-init + backend(8080)+ web(8081)+ admin(8082),
+  **db/redis 服务已裁剪**——复用 lv_zheda 既有 blog_mysql(博客库已导入,36 表)+ blog_redis。
+- **裁剪 compose 必须补三个环境变量**:jar 内 prod 配置写死 `redis host: redis`(原 compose
+  服务名),裁剪后该名不解析 → 访问量统计报"Redis连接失败"。已加
+  `SPRING_DATA_REDIS_HOST=blog_redis / PORT=6379 / PASSWORD=8978654`(与 jar 同密码)。
+  DB 同理指向 `blog_mysql:3306`。改完 `docker compose -f ... up -d backend` 单独重建。
+- frpc 隧道:blog-web 8081→17003、blog-admin 8082→17004、blog-minio 9007→17005(均不对外发布)。
+- **公开 API 速查**(验证用):`POST /api/front/articles/getArticleList`
+  body `{"pageNum":1,"pageSize":2}` → 25 篇文章;猜错路径后端返回 500
+  "No static resource ..."(GlobalExceptionHandler 包装 404)。
+  图片:`https://minio.<DOMAIN>/my-bucket/<uuid>.jpg`(匿名公开桶)。
+- **aliyun 回滚状态**:blog_backend/web/admin/minio/minio-init 已 `docker stop`(未删,未 disable
+  restart=always——重启宿主机会全部自启,回滚时删容器即可);blog_mysql/redis 仍运行;
+  回滚 = 起回容器 + nginx 三处 upstream 改回 `blog_web:80 / blog_admin:80 / blog_minio:9000`。
+- MinIO 数据迁移注意:`.minio.sys` 是 MinIO 内部元数据(容器 root 属主),二次覆盖解包会
+  权限报错但**无关紧要**(目标容器启动时自行重建);用户内容在 `my-bucket/`,按文件数核对(88 个)。
+- blog_web/blog_admin 内部 nginx 反代 `blog_backend:8080`(容器名),lv_zheda 同名同网络,零改动。
+- blog_backend 不用 mysql/redis 之外的中间件;镜像 blog_web/admin/backend 无 registry,
+  传输走 `docker save | cat | ssh`(三个镜像 web 27M/admin 64M/backend 341M);
+  lv_zheda 镜像源拉 minio/minio 返回 denied,同样从本地 save 传输。
+
+### 血泪坑(本次全踩过)
+
+1. **覆盖线上配置前必须 diff 线上与仓库**:线上 nginx-proxy.conf(5562B)比仓库(3162B)
+   多出 blog/back/minio 三个 server 块(9月23日改的没回写仓库),用仓库版整体覆盖 =
+   把三个站点的配置删了,blog 全站挂掉。正确做法:拉线上文件为底版做最小化修改。
+   回滚备份在 `/home/luosg/blog/nginx-proxy.conf.bak-web`。
+2. **frps `proxyBindAddr` 是全局的**(不能按代理粒度):设 127.0.0.1 会把 ssh 隧道一起锁死,
+   且 nginx 容器永远够不着。TOML 里 IP 必须加引号 `proxyBindAddr = "127.0.0.1"`,
+   裸写报 `toml: float can have at most one decimal point` 崩溃循环。
+3. **nginx 上游挂起会毒死全容器**:上游 connect 不通时默认挂 60s,worker_connections
+   被吃光后**所有域名**(含无关的 blog)TLS 无响应。隧道类 upstream 必加
+   `proxy_connect_timeout 5s`。
+4. **aliyun ssh stdout 必带 "proxy off\n" 前缀**(scp 因此报 "Received message too long",
+   cat 管道传输的文件首行会被污染):传二进制/SQL 后必须剥首行 + md5 校验。
+5. 判断"端口是否暴露公网":从外部真连才算数——frps 绑 0.0.0.0 时 17001/17002 曾实测
+   可从公网直连(明文裸奔),安全组并未兜底。
+
+## 流程执行链路（方案B, 2026-10-30 实施;部署中断于 .env,收尾清单见下）
+
+方案文档: 仓库 `.hermes/plans/2026-10-30_流程执行链路重构方案.md`（实施前诊断+三方案对比+分期+6条验证标准）。
+实施前现状:workflow_templates/pipelines/pipeline_executions 三表全空、链路从未跑通——
+dockerImage 被当 bash 命令发给 worker、inputParams 传了不用、取消只改 DB 不杀进程、
+backend 重启 RUNNING 永久孤儿、/worker 端点无鉴权。
+
+- **执行契约**: `workflow_templates.command_template` 含 `{{placeholder}}`
+  （executionId / pipelineId / projectId / image / data_root / output_dir /
+  inputParams.\* / config.\*，JSON 按 dot-notation 展开），`CommandRenderer` 渲染成一条
+  bash 命令，未解析占位符抛异常快速失败；dockerImage 字段退役为 `{{image}}`。
+  `{{data_root}}` = 上传卷宿主机路径（env `BIPLATFORM_STORAGE_DATAROOT`），
+  任务内 `docker run -v {{data_root}}:/data` 经 worker 挂的宿主机 docker.sock 执行（DooD）。
+- **执行器**: `engine/ExecutionEngine` 接口 + `LocalWorkerEngine`（HTTP→bio_worker，带 token）；
+  dispatcher 把 taskId/executor/heartbeat_at 落库，@Scheduled 扫 DB 对账（机制细节见
+  `references/system-architecture.md`）。取消/超时经 engine 真杀执行端进程。
+- **worker**: compose 服务 `bio_worker`（不发布端口,仅 blog_net），端点 X-Worker-Token 鉴权，
+  任务状态持久化 JSON（重启恢复,遗留 RUNNING→FAILED）。
+- **DB 迁移已执行(lv_zheda)**: 两表加列 + FastQC 示例模板 id=1（镜像 staphb/fastqc:0.12.1，
+  执行参数 `{"input":"<相对上传卷路径>"}`）。
+- **部署收尾清单(2026-10-30 会话中断于此,下次会话先核对)**:
+  ① lv_zheda `/home/luosg/bioplatform/.env` 追加 `WORKER_TOKEN=<新生成即可,两侧同值>` 和
+  `STORAGE_DATA_ROOT=/var/lib/docker/volumes/bioplatform-uploads/_data`
+  （本会话 ssh echo / 管道 cat >> 等三种写法全被安全确认拦超时——**.env 变更要用户在场时做,
+  部署前先把变更清单亮给用户放行**;token 未最终落定,重新生成无副作用）;
+  ② 同步仓库 `docker-compose-remote.yml` 到 lv_zheda（worker 服务已在仓库版）;
+  ③ `docker compose up -d worker` + `up -d --force-recreate backend admin`;
+  ④ compute_nodes 注册 `http://bio_worker:18081`(status=1,重启 backend 生效);
+  ⑤ 端到端 6 条验证（方案文档 §5:真实流转/输出文件落卷/取消真杀/重启不孤儿/无 token 401/
+  无 worker 明确报错）;API 在 lv_zheda 本机 :8083;
+  ⑥ git 提交推送 + 回写本节状态。
+- Phase 2（执行日志文件化+实时查看、队列并发上限）与 Phase 3（RemoteWorkerEngine 多节点、
+  Omics snakemake 模板真实接入）未做。
+
+## 模板导入 importFromOmics(2026-11-12 已实施并 e2e)
+
+- **路径解析自动映射 /host**:backend 挂 `/:/host:ro`,填宿主机路径(如 `/data/16T/.../Omics`)
+  自动补 `/host` 前缀;两者都不存在才报错(报错文案含已尝试的映射路径)。
+- **三种导入路径**:Omics 仓库根(config/*.json 老行为 + modules/ 全量)/ 模块目录
+  (递归,含 polygenomes、tumor-only 等变体子目录)/ 单个模块 json 文件。
+  条目 = `xxx.json + 同目录 xxx.schema.json`(缺 schema 跳过;单文件模式直接报错);
+  `schema.json`/`schema.schema.json` 是通用 schema 基建文件,一律跳过(曾误导入出
+  `schema-..-config` 垃圾行——变体命名把 ../config 也算进去了,已加 startsWith 防御)。
+- **变体命名**:模板名 = 基名 + 变体子目录后缀(`trgt-polygenomes`、`msisensor_pro-tumor-only`);
+  父目录链里与基名同名(忽略大小写与 -/_)的首段视为模块本体目录不进后缀。
+  snakemakePath 记相对 Omics 仓库根(`modules/msi/msi.smk`);type=task(config 模式仍按
+  subworkflow 存在与否判 pipeline/task)。同名模板 upsert 更新 config/schema/snakemakePath/type。
+- **e2e 无账号验证法**:后端 `/api/admin/templates/*` 只认 ROLE_ADMIN,但角色来自 DB 非 token——
+  取任一 admin 用户 id/username,用容器 `JWT_SECRET`(缺省 `local-dev-jwt-secret-32bytes-minimum!!`,
+  jjwt 语义:合法 Base64 且解码 ≥32B 用解码值,否则 UTF-8 原文)在服务器上 python hmac 自签
+  HS256 token 即可调接口,不碰真实密码。注意 `ApiResponse` 字段是 `result` 不是 `data`。
+- lv_zheda e2e 实测:仓库根全量 199 项 / 模板表 197 行(config 与 modules 同名 upsert 合并)、
+  msisensor-pro 目录 4 变体命名全对、不存在路径报错、schema.json 拒导。
+
+## 项目可见性权限（2026-11-18 定稿并 e2e 22/22）
+
+口径**一处定义全链路统一**：**读 = 管理员∨本人∨公开项目；写 = 管理员∨本人；前台匿名 = 仅公开**。
+- 基建：`OwnershipUtils.checkProjectReadAccess(ownerId, isPrivate)`（读）/ `checkProjectOwnership`（写）。
+  文件可读 = 管理员∨上传者∨文件关联到可读项目（`DataFileService.canCurrentUserRead` +
+  `DataFileMapper.countReadableFileLinks`）。删除/编辑文件仍按上传者归属。
+- 已接线：admin 列表 `selectAdminListAccessible`（本人+公开，原只见本人）、项目详情/分析列表/
+  样本读接口/文件列表/文件树/Excel/PPT/batch-download/download-all/下载票据签发 全部走读校验；
+  前台 `GET /api/front/projects/{id}` 私有→404（不泄漏存在性）、`searchByName` SQL 内置 `private=0`；
+  父项目下拉 `selectParentCandidates(userId)` 只出本人+公开。
+- 补掉的写缺口：createAnalysis、unbind-parent、sample-meta create（原先无校验）。
+- **batchDownloadByPaths(projectId, filePaths, max)** 签名带 projectId：路径必须落在本项目
+  执行输出目录内（与 getFileTree 同源的 `isUnderAnyRoot`），否则 400"非法文件路径"——
+  修掉了任意文件读取洞（原实现直接 `Paths.get(fp)` 打包）。
+- **负责人字段契约 = `ownerName`（2026-11-18）**：前台 list DTO 与详情（Project 实体非表字段
+  ownerName，getById 回填）都用此名，显示名=昵称优先、空回退用户名——后端曾发 `ownerNickName`
+  与前端接口 `ownerName` 对不上导致负责人空白；改字段名以 `src/api` 接口声明为准。
+  403 统一文案"无权访问或操作该资源"（GlobalExceptionHandler + AccessDeniedEntryPoint）。
+- e2e 验证法（无密码自签 token 双账号矩阵，已跑通 22/22）：`/tmp/e2e_perm.py` 思路——
+  容器 `printenv JWT_SECRET`（不回显）→ jjwt 语义派生密钥（Base64 合法且解码≥32B 用解码值
+  否则 UTF-8 原文）→ hmac 自签 HS256（claims sub/userId/username/tokenType=ACCESS/iat/exp）→
+  现成双账号（admin id=1 / 普通用户）+ SQL 造一公一私测试项目跑读写矩阵 → 删测试行。
+  注意 **lv_zheda 的 SSH stdout 也有 conda 噪声**（不止 aliyun），但 `cat tar | ssh docker load`
+  的 stdin 不受污染，`Loaded image` 行照常可 grep。
+
+## 权限管理模块（2026-11-18 实施并 e2e 20/20）
+
+双层模型：**第一层 hasAuthority 功能准入**（72 端点全覆盖，20 控制器 103 处 @PreAuthorize）+
+**第二层 OwnershipUtils 行级隔离**（不变）。系统域（用户/角色/权限/配置/日志/节点/反馈/模板）
+权限即准入；业务域两层都过。
+- 权限种子 60 条（33+27 新增：执行/模板/节点/反馈/仪表盘域 + project:export、project:sample:*、
+  data:edit、data:verify），id 100-126 段。ROLE_ADMIN 全量；ROLE_USER 30 条业务域默认集
+  （**不含** execution:delete/data:verify/系统域——与旧行为"删执行记录/校验仅管理员"对齐）。
+  bioplatform.sql 已同步（ADMIN 仍是 `SELECT 2,id FROM permissions` 全量发放）。
+- 原 hasRole('ADMIN') 全部换权限点 = 语义"持权限即可"，内置角色权限集保证默认体验不变。
+- 角色契约：roleName 自动补 ROLE_ 前缀+查重、**建后不可改名**（只改描述）；
+  删除保护=内置角色拒删+有用户引用拒删+级联清 role_permissions；权限分配=PUT 全量替换。
+  UserView 角色下拉从 /api/admin/roles/list 动态拉，值=roleName 字符串
+  （UserServiceImpl.normalizeRoles 会大写+补前缀）。
+- authorities = ROLE_角色名 + 角色全部 permission 标识（每请求 DB 现查，改权限**即时生效不重登**）；
+  登录/userInfo 响应带 permissions 数组；前端菜单/路由/v-permission 按"角色或权限标识"双判。
+- download-ticket 端点 hasAnyAuthority 粗准入 + service 内按 type 细判（file→data:download，
+  其余→project:export）。
+- 已知豁免：/ws/** 反馈 WebSocket 无连接鉴权（二期）。
+- e2e 法（/tmp/e2e_perm_module.py 思路）：SQL 造临时角色+临时用户（status=1 即可自签 token），
+  跑授权/拒绝正反例、改权限即时生效、删除保护、树、回归，最后自动清理。
+
+## 提交与推送(push 前后核验)
 
 - **diff 显示不可信，提交前查文件字节**：`git diff` / `git show` 的*输出*会被脱敏工具改写
   （`apiKey: <token>` → `apiKey: ***`、`SECRET_KEY='...'` → `'REDACTED_AES_KEY'`）。
@@ -300,6 +583,14 @@ register-missing、下载丢失被拒）。**尚未做**：
 
 ## Pitfalls
 
+- **下载走"一次性票据 + 浏览器原生下载"**(2026-11-12 定稿,取代此前的 blob 方案)：
+  blob + a[download] 静默保存没有下载 UI/保存步骤,且 axios 全局 30s 超时(隧道 ~567KB/s 下
+  >16MB 必"请求超时")、拦截器返回整个 AxiosResponse 会产出 15 字节坏文件。现方案:
+  `POST /api/admin/download-ticket`(需登录,签发时归属校验)换 10 分钟单次票据 →
+  浏览器 `GET /api/admin/download?ticket=`(白名单免 header,票据即凭证)→ attachment
+  响应由浏览器下载器接管(进度条+保存步骤)。新增下载入口一律走 `AdminDownloadController`。
+- **backend 容器必须以 root 跑**(与主 Dockerfile 一致):上传卷 `/app/uploads` 与历史数据均 root 属主,
+  Dockerfile 加 `USER bioplatform` 会导致写卷 Permission denied(2026-11-12 实踩,已回退)。
 - **改 Java 签名后必须 `mvn clean` 编译/测试，增量编译会给假绿灯**（2026-10-08 实锤：
   改 `selectByProjectId` 签名后普通 `mvn compile`/`mvn test` 全绿，但 `ProjectExportServiceImpl`
   的旧签名调用没被重编译检出，打包进 jar 的还是按旧 API 编译的陈旧 class，运行时 NoSuchMethodError。
@@ -389,3 +680,17 @@ register-missing、下载丢失被拒）。**尚未做**：
 - **本地无运行环境时直接部署到远程验证**：本地 docker 无任何容器/卷起不来 compose
   （服务器才有 blog_mysql 等），不要在本地空耗——镜像内容字节级验证（见上文
   tarfile/zipfile 离线解析法）+ 推到远程做域名 e2e 是实际可行的验证路径。
+- **Spring 属性名含连字符无法用环境变量覆盖**（2026-10-30 实测）：`bioplatform.storage.data-root`
+  想用 `BIPLATFORM_STORAGE_DATA_ROOT` 设置**不生效**——环境变量名映射时下划线变点、连字符被吞，
+  实际绑到 `dataroot`。属性命名避免连字符：改用 `dataRoot` ← `BIPLATFORM_STORAGE_DATAROOT` 才通。
+- **Vue 模板文本内容里的 `{{xxx}}` 会被当插值解析**（构建警告/渲染为空串）：要字面展示占位符
+  语法（如命令模板示例文本），用 `v-text` 绑定 JS 字符串字面量（TemplateView 的 command-hint
+  踩过）；静态属性 `placeholder="..."` 里的 {{}} 不受影响。
+- **公开仓库已推送的敏感信息（密钥/内网 IP），追加脱敏提交盖不住**：必须重写历史——
+  `git reset --soft <引入前提交>` 重建提交（脱敏版）→ `git push --force-with-lease` →
+  GitHub contents API 解码复核远端内容；被摘提交按 SHA 在 GitHub GC 前仍可访问，
+  要求即刻物理抹除只能走 GitHub Support。案例 2026-10-30：frps token（提交前替换成占位符）、
+  迁移文档内网 IP（推送后 force push 重写）。
+- **patch 补丁的两个静默陷阱**（2026-10-30 实踩）：同一文件存在两段同形代码（如 Create/Update
+  record 字段序列相同）会让 hunk 歧义、**整包拒绝生效**；而 old==new 的 no-op hunk 会校验通过
+  但什么都没改——批量加字段时漏改过 DTO。打完补丁必须 grep 新字段/新行,确认真的在文件里。

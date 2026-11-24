@@ -154,12 +154,23 @@ Without this, new comment types are silently dropped from the tree — they exis
 - **ImagePicker component**: Emits full URLs (not relative paths) via `getImageDisplayUrl()`. Used in: editor, article cover, website settings (8 uploaders), friend link cover, album cover, talk.
 - **Notifications**: Use `ElMessage` (lightweight toast, top center) for ALL operation feedback. Do NOT use `ElNotification` (card-style popup, appears in corner). The project migrated all `ElNotification` calls to `ElMessage.success/error/warning`. `h()` virtual DOM rendering is unnecessary — just pass strings directly.
 
-### Deployment
+### Deployment (现行拓扑 2026-11: lv_zheda + frp 隧道)
+
+**现役部署**: 服务跑在 **lv_zheda** 的 Docker 里(`/home/luosg/blog/docker-compose-remote.yml`, compose **v2** = `docker compose` 空格),通过 lv_zheda 上的 frpc 隧道暴露到阿里云 frps,再由阿里云 `nginx-proxy` 转发:
+- `blog.<DOMAIN>` → frps:17003 → lv_zheda 127.0.0.1:8081 (blog_web:80)
+- `back.<DOMAIN>` → frps:17004 → lv_zheda 127.0.0.1:8082 (blog_admin:80)
+- 阿里云(39.97.180.240, ssh 别名 `aliyun`)上的 blog_web/blog_admin/blog_backend 容器是**旧部署,已 Exited**,勿被迷惑;minio/数据库也在 lv_zheda。frpc 指宿主机端口,重建容器不需重载隧道。
+- 部署流程: 本地 `docker compose build web admin` → `docker save` → 管道传输 `cat x.tar | ssh lv_zheda "cat > /home/luosg/blog/x.tar"` → 远端 `docker load` → `cd /home/luosg/blog && docker compose -f docker-compose-remote.yml up -d web admin`。
+- 旧文档中的 `publish/remote.sh`(scp 到 aliyun:20225)是**废弃的旧部署线**,仅历史参考。
+
+### Deployment (旧拓扑,已废弃)
 
 - `remote.sh`: Builds Docker images locally, exports as .tar, SCPs to remote
 - `remote_publish.sh`: Loads images, recreates containers
 - Nginx double-proxy: nginx-proxy → blog_admin:80 → backend:8080
 - Both nginx layers need `proxy_set_header Authorization $http_authorization;` for JWT to work through proxy
+
+**部署验证铁律**: 构建时间戳≠代码版本。验证线上 bundle 形态: `docker exec blog_admin sh -c "grep -l '登录状态已过期' /usr/share/nginx/back/html/assets/*.js"`(admin 静态资源在 `/usr/share/nginx/back/html`,front 在 `/usr/share/nginx/front/html`),拉下来 python 搜关键字前后几百字符看拦截器结构(是否 `finally` 复位、请求拦截器是否还有 `if(refreshFailed) refreshFailed=false`)。2026-11-16 排查实证: 4a0578e(2026-10-23 14:03)修复的"刷新成功后 isRefreshing 不复位→后续 401 永久挂起(不刷新不退出不报错,按钮全失灵,F5 复活)"从未部署——线上 admin 包是当天 11:06 修复前构建。
 
 See also: `references/bioplatform-deployment.md` for bioplatform partial deploy workflow.
 
@@ -231,3 +242,6 @@ See also: `references/remote-disk-cleanup.md` for disk-full diagnostics and Dock
    `keep-alive` naturally skips non-cached components (keepAlive:false in route meta), so no v-if is needed.
 41. **asyncRoutes absolute child paths cause blank pages**: In `asyncRoutes.ts`, child route paths that start with `/` are ABSOLUTE in Vue Router 4 — they match `/#/comment` not `/#/message/comment`. But `processRoute()` in `utils/menu.ts` always prepends the parent path when building menu links, generating `/message/comment`. Result: menu link points to `/message/talk` but the route is registered at `/talk` → Vue Router can't match → blank or 404 page. **Rule**: ALL child paths in `asyncRoutes.ts` must be RELATIVE (no leading `/`). Pattern: `path: 'comment'` not `path: '/comment'`. Affected routes: message children (`/comment`→`comment`, `/talk`→`talk`), website children (`/info`→`info`, `/link`→`link`). This also applies to any future routes added to `asyncRoutes.ts`.
 42. **getMenuData() ElLoading overlay stuck on error**: `menuService.getMenuList()` creates an `ElLoading.service({lock: true})` overlay and returns `closeLoading` as part of the result. If `registerAsyncRoutes()` throws (e.g., route name conflict or component load failure), the original `getMenuData()` had no try-finally, so `closeLoading()` was never called. The transparent fullscreen overlay stays forever → page appears blank, user can't interact. Fix: wrap the route registration logic in `try { ... } finally { closeLoading() }`. Also fix the original bug where `logOut()` was called but execution continued (no `return` after `logOut()` in the empty-menuList check).
+43. **"长时间不操作后按钮全失灵,F5 才恢复"的完整死结(2026-11 排查)**: 三层连锁——①`/api/admin/mock/loginFunctionEnabled` 是登录页预登录探针却不在 JWT 白名单,匿名必 401;②401 一来,拦截器拿**空 refreshToken** 去续期(登录页本来就没登录),续期必败 → `refreshFailed=true` 熔断且**永不复位**(4a0578e 刻意删了请求拦截器里的复位);③之后 accessToken 过期(1h)的 401 全被 `if (refreshFailed) reject('登录已失效')` **静默拒绝**(不弹不退不刷),按钮全失灵,F5 重置模块变量才恢复。修复:三份 application-*.yml 白名单加 `/api/admin/mock/loginFunctionEnabled`(白名单里已有 get-captcha 同类先例);admin+front 拦截器 401 分支加 **空 refreshToken 守卫**(没有 refreshToken 就不进刷新链路,直接按业务错拒绝)。教训:刷新链路的自愈前提是有 refresh 凭据;"熔断标志永不复位"的任何状态机,必须保证点燃它的只有真实终态,否则一发哑弹就锁死整个链路。
+44. **front store 启动不恢复 token(登录状态假象)**: `useUserStore` 的 `accessToken`/`refreshToken` 曾初始化为空串(只恢复 `userInfo`)。F5 后 UI 显示已登录但请求全不带 Authorization,401 时拿空 refreshToken 续期必败 → 误 logOut("丢失登录状态")。修复:两个 ref 用 `_getLocalItem("accessToken"|"refreshToken") || ''` 恢复。凡 Pinia store 有"内存态+持久化"双写的字段,初始化必须从持久化读回,否则刷新即丢。
+45. **匿名必 401 的接口不要从前端发**: `App.vue` onMounted 无条件 `addView()`,匿名时后端 `addViews(null)` 回 401"请先登录",白白点燃刷新链路(空 token 续期 → 400 → 误 logOut + 弹条)。前端调用点要按登录态 gate。判断某接口匿名是否 401: 直接 curl 它,别猜。

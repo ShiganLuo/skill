@@ -104,9 +104,29 @@ Internal mic pin (Node 0x12) defaults to `0x40000000` ([N/A] Line Out). Only ext
 - Node 0x17: Speaker — Pin Default `0x90170110` [Fixed] ← working
 - Node 0x21: Headphone — Pin Default `0x03214020` [Jack] ← working
 
-**Fix:** `model=alc274-eapd` via modprobe. The hda-jack-retask firmware patch approach does NOT work for this laptop (Pin Default remains unchanged after patch). Write to `/etc/modprobe.d/alsa-fix.conf` or overwrite the existing `hda-jack-retask.conf`:
+**Historical note (2026-09):** `model=alc274-eapd` was once believed to fix this, and an hdajackretask firmware patch used pin value `0x90a00160`. Both approaches were re-tested on kernel 7.0.0 (2026-11) and are ineffective — see below.
+
+**Verified fix (kernel 7.0.0, 2026-11-17): sysfs pin override + reconfig**
+
+Correct pin value: **`0x12 0x90a60130`** ([Fixed] Internal Mic, jack-detect ignored).
+
+Runtime fix (no reboot needed — snd-hda-intel hot-reloads cleanly after `systemctl --user stop pipewire*`):
 ```bash
-echo "options snd-hda-intel model=alc274-eapd" | sudo tee /etc/modprobe.d/alsa-fix.conf
-sudo reboot
+echo "0x12 0x90a60130" > /sys/class/sound/hwC2D0/user_pin_configs
+echo 1 > /sys/class/sound/hwC2D0/reconfig
+# verify: codec dump gains "Internal Mic Boost Volume", dmesg shows "Internal Mic=0x12"
 ```
-If `alc274-eapd` doesn't work, try `alc274-dmic`, `alc274-sense-combo`, or `auto`.
+
+Persistence: systemd oneshot service `hda-alc274-intmic.service` (enabled, `Before=user@1000.service`, runs `/usr/local/bin/hda-alc274-intmic.sh`, idempotent). Verification: acoustic loopback (speaker-test 1kHz + parecord) — dead input rms≈36 vs working rms≈1400-5500.
+
+**reconfig runtime hazards (both hit live, script handles all):**
+1. `echo 1 > reconfig` returns EBUSY ("Device or resource busy") while ANY process holds the codec — including just the ALSA *control* device (WirePlumber keeps `controlC*` open). Must stop the audio stack first and wait (`fuser -s /dev/snd/controlC<N>`) until clear.
+2. Stopping `pipewire.service`/`pipewire-pulse.service` is NOT enough — the `.socket` units instantly re-activate them. Stop `pipewire.socket pipewire-pulse.socket` too.
+3. reconfig destroys/recreates the ALSA PCM devices; a running WirePlumber can miss the re-added card and fall back to Dummy Output (`auto_null.monitor` as default source, no `alsa_input` source). After the fix, check for a real capture source and restart the stack if missing.
+4. The script runs as root and drives the user session via `runuser -u <user> -- env XDG_RUNTIME_DIR=/run/user/1000 systemctl --user ...` (runuser refuses to run as non-root).
+
+**What does NOT work on this machine/kernel (do not retry):**
+1. `model=alc274-eapd` / `alc274-dmic` / `alc274-sense-combo` / `auto` — param loads (check `/sys/module/snd_hda_intel/parameters/model`) but pin 0x12 and dmesg autoconfig are unchanged. Likely no such model names for ALC274 or none touch pin 0x12.
+2. `patch=` firmware (`/lib/firmware/hda-jack-retask.fw`): dmesg says "Applying patch firmware" but the [pincfg] override is silently dropped (user_pin_configs stays empty, autoconfig unchanged) — with both the old `0x90a00160` and the correct `0x90a60130` value.
+
+**Side symptom & pitfall — default source stuck on `.monitor`:** when no usable capture route exists, WirePlumber computes the sink's monitor as `default.audio.source` and ignores `wpctl set-default` / `pactl set-default-source` (configured value lands in `~/.local/state/wireplumber/default-nodes` but metadata stays on the sink name). Do not debug this as a PipeWire bug — it self-resolves once the internal mic pin is fixed and a real capture route exists.

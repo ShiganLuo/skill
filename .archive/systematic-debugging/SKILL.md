@@ -1,5 +1,5 @@
 ---
-name: systematic-debugging
+name: debugging
 description: "4-phase root cause debugging: understand bugs before fixing."
 version: 1.1.0
 author: Hermes Agent (adapted from obra/superpowers)
@@ -8,7 +8,7 @@ platforms: [linux, macos, windows]
 metadata:
   hermes:
     tags: [debugging, troubleshooting, problem-solving, root-cause, investigation]
-    related_skills: [test-driven-development, writing-plans, subagent-driven-development]
+    related_skills: [test-driven-development, plan, subagent-driven-development]
 ---
 
 # Systematic Debugging
@@ -335,7 +335,7 @@ For complex multi-component debugging, dispatch investigation subagents:
 delegate_task(
     goal="Investigate why [specific test/behavior] fails",
     context="""
-    Follow systematic-debugging skill:
+    Follow debugging skill:
     1. Read the error message carefully
     2. Reproduce the issue
     3. Trace the data flow to find root cause

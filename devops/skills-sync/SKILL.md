@@ -52,7 +52,7 @@ lv 只在 VPN 可达（lv_zheda 走阿里云 frp 隧道，内网网段不可直�
 
 - 291 条 `.archive/`：旧扁平布局归档（`<name>-<timestamp>`），本地已重构进分类目录；7 个"archive 里找不到"的基础名（audiocraft、yuanbao、petdex、polymarket 等）逐一验证在本地**活跃 skill 目录**中存在 → 移动/重构类
 - 9 条 `.curator_backups/<旧时间戳>/`：过期 curator 快照 → 垃圾类
-- 5 条散件（codebase-inspection、computer-use、ngs-data-download 等）：本地已移入 software-development/ 等分类目录；`recover-sample-provenance.md` 在 git 历史（commit a225312）→ 移动类
+- 5 条散件（codebase-management、computer-use、ngs-data-download 等）：本地已移入 software-development/ 等分类目录；`recover-sample-provenance.md` 在 git 历史（commit a225312）→ 移动类
 
 math_zhou 干跑 0 删除（两端已一致）。zhang_c2 当日隧道端口 refused，连通性未验证。
 

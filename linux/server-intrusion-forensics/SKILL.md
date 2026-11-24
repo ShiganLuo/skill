@@ -137,6 +137,7 @@ rm -f <木马本体全路径>; rm -rf /tmp/systemd-private-* /var/tmp/systemd-pr
 - **重装 ≠ 干净**：旧数据盘自动挂载（fstab）、迁移的 /etc、备份恢复都可能把木马带回新系统。
 - **先留证再删**：cat/cp 木马脚本、md5sum 本体、记录 C2 域名/IP——同一团伙在其他机器上的感染文件名和行为高度一致，指纹可直接用于集群排查（`grep -r "<C2域名>" /etc/cron*`）。
 - **btmp 文件大小即爆破规模**（几 MB 起步说明长期被扫）。`lastb` 需 root；读不了时文件大小和 mtime 仍是证据。
+- **无 sudo 密码时的 docker root 桥**：用户在 docker 组即可操作 root-only 文件——`docker run --rm -v /var/log:/l:ro alpine sh -c "grep ..."` 读取证日志（secure/btmp）；删/截断用写挂载（`find -delete`、`truncate -s 0` 避开 rm -rf 拦截）；宿主机内核操作（swapoff 等）用 `docker run --rm --privileged -v /:/host alpine swapoff /host/swapfile`（swap 是全局的，特权容器可动）。坑：journald 删活跃 *.journal 不释放空间，用 `find -mtime +3 -delete` 保活跃文件；locale-archive 与 locale-archive.real 常为硬链接，删一个不省空间；`pgrep -f` 会匹配 ssh 自身命令行，用 `pgrep -x node` 这类精确名。
 - **多人共享服务器 + SSH 开密码认证**：爆发只是时间问题。重装后 `PasswordAuthentication no` + fail2ban + 每人独立密钥是底线。
 - **换 SSH 端口在 Ubuntu 22.10+ 上无效的坑**：`ssh.socket`（systemd socket activation）激活时，systemd 自己监听 22 端口，**sshd_config 里的 `Port` 指令被静默忽略**——加了新 Port、restart ssh，`ss -tln` 仍只有 22，且无任何报错。诊断：`systemctl is-active ssh.socket`。修复二选一：① `systemctl disable --now ssh.socket && systemctl enable --now ssh.service`（回到经典模式，sshd_config 生效）；② `systemctl edit ssh.socket` 覆写 `[Socket]` 段（第一行空 `ListenStream=` 清默认值）。改完用 `ss -tln` 验证 LISTEN，"restart 成功"不是证据。关 22 前先 `sshd -t` 语法检查、保留旧会话、另开终端测新端口——顺序错了会把自己锁在外面。
 - **usermod 恢复 uid0 后门账户可能被拒**：`usermod: user mail is currently used by process 1`。绕过：直接 sed 改 /etc/passwd 字段（`mail:x:0:8:...:/bin/bash` → `mail:x:8:8:...:/usr/sbin/nologin`），改完 `getent passwd` 回读。

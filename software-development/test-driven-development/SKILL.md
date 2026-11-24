@@ -8,7 +8,7 @@ platforms: [linux, macos, windows]
 metadata:
   hermes:
     tags: [testing, tdd, development, quality, red-green-refactor]
-    related_skills: [systematic-debugging, plan, subagent-driven-development]
+    related_skills: [debugging, subagent-driven-development]
 ---
 
 # Test-Driven Development (TDD)
@@ -339,7 +339,7 @@ delegate_task(
 )
 ```
 
-### With systematic-debugging
+### With debugging
 
 Bug found? Write failing test reproducing it. Follow TDD cycle. The test proves the fix and prevents regression.
 

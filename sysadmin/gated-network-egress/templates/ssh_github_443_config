@@ -1,0 +1,12 @@
+# ~/.ssh/config fragment: route GitHub SSH over port 443.
+#
+# Why: gateways that blackhole outbound port 22 make git push / ssh -T
+# hang silently; GitHub serves SSH on ssh.github.com:443 as a fallback.
+#
+# Merge rule: ssh_config takes the FIRST value per option across matching
+# Host blocks, so appending this block alongside an existing
+# "Host github.com" block (e.g. one setting IdentityFile) works unchanged.
+
+Host github.com
+    HostName ssh.github.com
+    Port 443

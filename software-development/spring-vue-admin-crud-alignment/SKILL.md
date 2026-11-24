@@ -2,7 +2,7 @@
 name: spring-vue-admin-crud-alignment
 description: "Use when Spring/Vue admin CRUD contracts drift. Align APIs."
 tags: [spring-boot, vue3, mybatis, admin-crud, api-alignment, verification]
-related_skills: [full-stack-model-migration, systematic-debugging, safe-file-editing]
+related_skills: [full-stack-model-migration, debugging, safe-file-editing]
 ---
 
 # Spring/Vue Admin CRUD Alignment

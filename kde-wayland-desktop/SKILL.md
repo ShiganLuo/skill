@@ -137,7 +137,7 @@ sudo modprobe nvidia nvidia-drm nvidia-modeset
 
 验证：`nvidia-smi -L` 有输出、`/sys/class/drm/` 出现新 card 带 HDMI/DP 口且 connected、`kscreen-doctor -o` 自动列出该输出。物理屏仍黑则拔插一次线触发 HPD。
 
-坑：换内核后 DKMS 会把 MOK 签名模块重新塞回 `updates/dkms/`，问题复发时同法再移一次；根治可卸载 `nvidia-dkms-580` 只留官方模块。
+坑：换内核后 DKMS 会把 MOK 签名模块重新塞回 `updates/dkms/`，问题复发时同法再移一次。根治（2026-11-06 实测）：`apt remove nvidia-dkms-580` 只卸这一个包——`nvidia-driver-580`、`nvidia-utils-580`、`xserver-xorg-video-nvidia-580` 等用户态全部保留，`apt-get check` 通过，`dkms status` 变空、`updates/dkms/` 清空，之后新内核只会装 Canonical 签名的 `linux-modules-nvidia-580-<kernel>` 官方模块，不再复发。残留风险：nvidia-dkms-580 又被装回来（如驱动大版本升级连带拉入），则遮蔽问题重现，同法再清。
 
 ## 模式四：外接屏分辨率骤降（只剩 640x480）
 

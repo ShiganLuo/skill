@@ -98,7 +98,7 @@ imports work is via explicit `sys.path` manipulation in each script.
 must be committed and pushed in the submodule first, then the parent Omics repo
 updated with the new submodule commit hash.
 
-See `snakemake-omics-workflow` skill `references/import-path-conventions.md`
+See `omics-script-engineering` skill `references/import-path-conventions.md`
 for the full depth cheat sheet and per-location patterns.
 
 ## Pitfalls
@@ -169,7 +169,7 @@ parameter, check whether the per-pass config already controls it. For example,
 `hard_clip_5p` was a standalone integer that `three_pass_align.py` converted
 to `--clip5pNbases` at runtime, overriding the pass2 `clip5pNbases` config --
 pure duplication. The fix is to remove the wrapper and let the per-pass
-config be the sole control. See `snakemake-omics-workflow` skill
+config be the sole control. See `omics-script-engineering` skill
 `references/star-3pass-gene-alignment.md` for the full case study.
 
 ### Pitfall: misclassified parameters in wrong config section

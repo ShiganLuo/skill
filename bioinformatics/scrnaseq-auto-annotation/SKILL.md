@@ -8,7 +8,7 @@ license: MIT
 metadata:
   hermes:
     tags: [bioinformatics, scrnaseq, annotation, llm, single-cell]
-    related_skills: [snakemake-module-config, snakemake-omics-workflow]
+    related_skills: [snakemake-module-config, omics-script-engineering]
 ---
 
 # scRNAseq Auto Mode Annotation

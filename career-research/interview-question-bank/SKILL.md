@@ -127,3 +127,40 @@ Number continuously across all tiers so "第N题" stays referenceable. State the
 Cross-check salary/process intel from offer-贴 and 面经帖 (e.g. 单休/薪资/试用期
 from a posted offer letter) — often more valuable to the user than the question
 list itself. Keep it in a "真实情报" section with per-claim note links.
+
+## 应对策略文档 (question bank → per-question strategy doc)
+
+Trigger: user has a company question bank (from this skill) and asks 「根据这些
+问题，帮我准备应对策略」. Deliverable: a strategy doc in the same 面试题/
+folder (e.g. `梅花集团_致远管培生面试题.md`), format learned 2026-10:
+
+1. **Top blockquote = 核心判断**: identify the ONE hidden question every real
+   question points to (e.g. "你一个会写代码的生信硕士，为什么来制造业管培？"),
+   framed as 「答好了是卖点，答砸了=海投兜底」. All tactics hang off this reversal.
+2. **定位反转话术**: 30-second framing the user can say verbatim — turn the
+   apparent mismatch into the differentiator, anchored to the company's own
+   words (PPT/宣讲语料: T字型、AI菌株改造).
+3. **逐题应对** grouped by round (HR面/群面/高管面), each entry: 策略要点 +
+   可直接说的句子. Derive STAR material from the user's REAL experience bank
+   (自我介绍.md / resumes) — never invent experiences; reuse the same story
+   bank the resumes use.
+4. **群面 behavior tactics**: stance choice + why (management-view framing),
+   process moves (抢结构不抢 leader、点名冷落者、收尾总结), and红线 list.
+5. **高管面 without public 真题**: infer from dimensions (格局/稳定/文化),
+   give a 反问清单 that doubles as due-diligence on the company's weak spots.
+   **临战快补节奏**（面试迫近时）：先在 chat 给可直接用的速览（面试官可能是谁+
+   分型应对+临场预案），再补完整版进 note 并 bump frontmatter `updated` 日期。
+   **分型应对表**（战略型/管理型/技术型 × 识别信号/顺势展开/反问）比通用话术有效；
+   自介埋多个钩子（数据背景/项目/稳定性口径），对方接哪个就往哪深聊。
+   **多关递进判定**：前面各关已分别验证的维度（HR 面=稳定性初筛、高管面=方向匹配/
+   推荐序列、专业团队面=技术能力）不要在领导面重复炫——终面/领导面是终审把关，
+   主考"愿不愿意来+留不留得住+值不值得带"，稳定性口径必须与前几轮一字不差
+   （领导手里可能有面评）。压力面前例（基地领导"损失你承担？"式追问）预案：
+   不接个人赔偿话术，答"责任按制度流程界定，我做的是预防到位"。
+   **结尾必问录用序列**（管培 vs 定向招聘薪资结构不同）："想确认录用序列，好做准备"
+   ——这是拿准确答案的最后机会；顺手反问团队规模/方向、新项目要解决的问题显功课。
+6. **决策点 at the end**: 2-4 things ONLY the user can decide (倒班底线、
+   薪资底线、地点底线、这条线在双线求职中的排序) —高管面大概率被问，必须提前想好。
+   Present as open questions, do not decide for them.
+7. **红线清单**: sensitive words (内部工具名、论文 absence), plus
+   「不主动提负面舆情但要知道」 items (e.g. founder's regulatory penalty).

@@ -184,7 +184,12 @@ the fix yourself. Workflow that worked (2026-10 Hermes install failure):
   relaunch headed (`DISPLAY=:0 --ozone-platform=x11`) with a persistent
   dedicated profile (e.g. `~/.config/xhs-scraper`), let the user scan the
   QR (save it with `capture_screenshot()` or dump `img.qrcode-img` base64),
-  keep the profile afterwards so later sessions skip the scan. Only
+  keep the profile afterwards so later sessions skip the scan. The wall may
+  also read 「电脑设备登录超限，请重新登录」 with the profile present — that
+  is an EXPIRED session, same fix (kill old Chrome first: two Chromes can't
+  share one `--user-data-dir`; the user re-scans once; login then persists
+  again). Verify success before scraping: `.login-modal` gone and search
+  page returns feeds. Only
   escalate to the user (their network, their browser, links/screenshots)
   if UA spoof + login both fail. For deeper anti-bot walls,
   `bot-protected-scraping` is the next ladder.

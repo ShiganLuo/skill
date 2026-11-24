@@ -34,16 +34,34 @@
   转发 WorkerClient → `/worker/shell/execute`), DatabaseQuery, FileInfo, FormatInfo, PipelineSearch,
   CreateSkill(**写回 `system_configs` 的 `skill:<name>`，但 dbSkills 在构造器加载 → 重启才进提示词**)。
   对话持久化 `agent_conversations` / `agent_messages`。
-- **Worker 调度**（`worker/`）：`PipelineTaskDispatcher`(提交→pollTaskStatus→输出→cancel)、
-  `WorkerRegistry`(@Scheduled 30s 健康检查，写 `compute_nodes` 表)、`WorkerClient`、`HttpUtil`。
+- **流程执行引擎**（2026-10-30 方案B 重构）：`engine/` 包 = `CommandRenderer`（模板
+  `command_template` 的 `{{placeholder}}` 渲染：executionId/projectId/image/data_root/output_dir/
+  inputParams.\*/config.\* dot-notation 展开，未解析占位符抛异常快速失败）+ `ExecutionEngine`
+  接口 + `LocalWorkerEngine`（HTTP 调 worker，全请求带 X-Worker-Token）。
+  `worker/` 包 = `PipelineTaskDispatcher`（dispatch 把 taskId/executor/heartbeat_at 落库；
+  @Scheduled 10s **扫 DB** 对账 RUNNING——backend 重启自动接管、无孤儿记录；30s enforceTimeouts
+  用 pipeline.timeout 真杀；NOT_FOUND=确定性丢失→FAILED，网络异常靠 heartbeat 超 5min 判死；
+  取消经 engine → worker `Process.destroyForcibly()`）、`WorkerRegistry`(@Scheduled 30s 健康检查，
+  写 `compute_nodes` 表)、`WorkerClient`(token 注入所有请求)、`HttpUtil`(带 header 重载)。
+  失败语义：dispatch 任何失败把执行记录标 FAILED + errorLog 原因，`executePipeline` 抛
+  `IllegalArgumentException`（400 带原因），**不再静默 PENDING**。
 - **存储策略**（`storage/`）：`StorageStrategy` ← `SharedStorageStrategy` / `WorkerStorageStrategy`。
 - **持久层**：MyBatis 3.0.4 + PageHelper；19 Mapper(+`resources/mapper/*.xml`)、19 entity。
 - **公共层**：`dto/`(ApiResponse/PageResult)、`exception/`、`common/util/`(JWT、AES-GCM `ENC:`)。
 
 ## Worker 端 REST（bioplatform-worker，独立 Spring Boot）
 
-`/worker/health`、`/worker/tasks/submit`、`/worker/tasks/{id}/status|output|cancel`、
-`/worker/tasks`(列表)、`/worker/shell/execute`；另有 `WorkerStorageController`。
+`/worker/health`、`/worker/tasks/submit`（body 带 `timeout` 秒数）、`/worker/tasks/{id}/status|output|cancel`、
+`/worker/tasks`（列表，真返回）、`/worker/shell/execute`；另有 `WorkerStorageController`。
+**端点鉴权**：`WorkerTokenFilter` 校验 `X-Worker-Token`（env `WORKER_TOKEN`，空=不启用，401 JSON）。
+**任务可靠性**：每任务状态持久化为 `worker.task-dir`（默认 /data/tasks，挂卷）下一个 JSON；
+启动恢复时遗留 RUNNING/PENDING 一律标 FAILED（平台据此对账）；cancel/超时走 `Process.destroyForcibly()`
+真杀；命令为空直接拒绝（模拟执行已删除）；输出截断 100KB。
+**镜像/部署**：`bioplatform-worker/Dockerfile` = eclipse-temurin:17-jre-alpine + bash + docker-cli；
+compose 服务 `bio_worker`（挂 `/var/run/docker.sock` DooD + `bioplatform-uploads` 卷 + `bio-worker-tasks` 卷，
+**不发布端口**仅 blog_net）。平台侧 env：`WORKER_TOKEN`、`BIPLATFORM_STORAGE_DATAROOT`
+（上传卷宿主机路径，lv_zheda 为 /var/lib/docker/volumes/bioplatform-uploads/_data，
+渲染进 `{{data_root}}` 供任务内 `docker run -v` 挂载）。
 
 ## 部署拓扑
 

@@ -16,7 +16,7 @@ metadata:
     related_skills:
       - subagent-driven-development
       - safe-file-editing
-      - writing-plans
+      - plan
 ---
 
 # Full-Stack Project Scaffolding

@@ -95,6 +95,8 @@ See `references/gene-body-coverage-script.md` for the specific `geneBody_coverag
 
 Build Python scripts that parse bioinformatics tool output (TSV/VCF/BED), aggregate across samples, and produce TSV tables, HTML reports, and publication-quality figures with data-driven conclusions.
 
+**Execution pattern**: multi-line analysis code goes in a scratch `.py` file run via `python3 script.py`, never inline `python3 -c` — nested quotes break shell wrapping and cost retry rounds. Pass large intermediates (lookup dicts, matrices) via scratch files, not stdout (stdout is size-capped and truncated). Inline `-c` is for one-liners without quote nesting only.
+
 **Pattern**: CLI with mutually exclusive `--indir` (scan directory) vs `-p/-d` (comma-separated file lists) modes. Pure analysis functions → three output channels (TSV, HTML, figures). Snakemake integration via `-p/-d` mode.
 
 **Key principle**: Always group figures under section headers with data-driven conclusions (real numbers, not hardcoded). Compute stats from actual data.
@@ -504,6 +506,17 @@ For clustering samples (not genes): preprocess on genes×samples orientation, th
 ```
 workflow/Omics/src/cluster/expression_cluster.py
 ```
+
+---
+
+## Section I: Expression Effect Designs (grouped cohorts)
+
+Designs for "does carrying a variant/gene-set change expression, and does that differ
+between groups" on small grouped cohorts (e.g. 2 groups × 2 samples): the carrier-vs-others
+Δ group-shift confound, size-matched random-feature null controls, within-group partner
+contrast, and independence rules for gene×sample events.
+
+See `references/expression-effect-designs.md` for the full procedure and pitfall catalog.
 
 ---
 

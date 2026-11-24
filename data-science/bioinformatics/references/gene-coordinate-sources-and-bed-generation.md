@@ -145,6 +145,10 @@ if unmatched:
 
 5. **Strand information**: BED strand column uses `+`/`-`, matching refGene format directly.
 
+6. **featureCounts merged matrices carry per-exon coordinate lists**: in `featureCounts -o merged.tsv` output the Chr/Start/End fields are semicolon-separated lists of exon intervals (`3284705;3491925;3740775`) — `int()` on the raw field raises. Use gene span = `min(starts)` / `max(ends)` after splitting on `;` (and take the first chrom), or parse with the GTF directly for gene bodies.
+
+7. **Verify annotation lookups before concluding "no gene"**: an empty result from a coordinate→gene lookup is ambiguous — the lookup tool may have failed silently (missing binary hidden by `2>/dev/null`, wrong chromosome naming, unindexed file) and every site reports "intergenic". Spot-check one known-genic coordinate, and keep probe stderr visible; only then interpret empty as intergenic.
+
 ## Quick Command Reference
 
 ```bash

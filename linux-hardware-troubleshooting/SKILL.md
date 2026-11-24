@@ -85,7 +85,12 @@ Hardware problem on Linux?
 │       → Fix: remove manual Xorg configs conflicting with gpu-manager
 │       → Verification: smoke test (boot + login + Xorg no errors)
 │
-└── Other hardware → new subsystem to add to this umbrella
+├─ Built-in laptop panel freezes, external monitor keeps working (hybrid AMD iGPU + NVIDIA dGPU)
+│    └── references/amdgpu-psr-freeze.md
+│        → "DMCUB error" + "flip_done timed out" + kwin "Pageflip timed out"
+│        → Fix: amdgpu.dcdebugmask=0x410 kernel param (not an NVIDIA problem)
+│
+└─ Other hardware → new subsystem to add to this umbrella
 ```
 
 ## Adding New Subsystems

@@ -8,7 +8,7 @@ platforms: [linux, macos, windows]
 metadata:
   hermes:
     tags: [debugging, hermes-agent, tui, slash-commands, typescript, python]
-    related_skills: [python-debugpy, node-inspect-debugger, systematic-debugging]
+    related_skills: [python-debugpy, node-inspect-debugger, debugging]
 ---
 
 # Debugging Hermes TUI Slash Commands

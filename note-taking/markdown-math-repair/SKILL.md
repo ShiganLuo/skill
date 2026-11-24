@@ -42,6 +42,12 @@ and `safe-file-editing` (patch mechanics).
 | Flattened sub+sup digits: `s21`, `n1+n2−2` | `$s_1^2$`, `$n_1+n_2-2$` | digit-digit adjacency in prose |
 | Wrong LHS symbol: standardized variable labeled `μ = (x̄−μ)/(σ/√n)` | `$z = \frac{\bar x - \mu}{\sigma/\sqrt n}$` | read the sentence — the quantity being defined is a z-score, not μ |
 | Reversed domain: `+∞<t<−∞` | `$-\infty < t < +\infty$` | eyeball every `<`-chain domain |
+| Whole formula line has NO `$` delimiters at all — pure Unicode text pasted from a web export: `RSS=e12+e22+…+en2`, `RSE=RSSn−2−−−−−√`, `Cor(X,Y)=∑ni=1…−−−−√…−−−−√` | `$\text{RSS}=e_1^2+e_2^2+\cdots+e_n^2$`, `$\text{RSE}=\sqrt{\text{RSS}/(n-2)}$`, full fraction-of-roots form | prose line (outside code fence) matching `[A-Z]{2,}=` with digit-digit runs, or trailing `−+√`, and no `$` on the line |
+| Hat flattened as a caret glued to a (sub)scripted variable: `β0^`, `β^0`, `β1^`, `yi^`, `y^i`, `β^pxp`, `μ^` | `$\hat{\beta_0}$`, `$\hat{y}_i$`, `$\hat{\beta_p}x_p$`, `$\hat{\mu}$` | `[A-Za-zβσμ][\d]?\^` or `\^[a-z]\d` in estimation/regression context ("估计出来的参数 β0^ 和 β1^") |
+| Summation flattened to inline glyphs with glued bounds: `∑ni=1(xi−x¯)`, `∑i=1n(…)`, `∑(x−μx)(y−μy)N` | `$\sum_{i=1}^{n}(x_i-\bar{x})$`, `$\frac{\sum(x-\mu_x)(y-\mu_y)}{N}$` | `∑[a-z]n?i?=1` or `∑i=1n` |
+| Fraction+log flattened: `12loge(1+r1−r)`, `1n−3√` | `$\frac{1}{2}\log_e\frac{1+r}{1-r}$`, `$\frac{1}{\sqrt{n-3}}$` | digit-digit prefix before `loge(`/`log(`, or `1n−3√` |
+| Flattened exponent reads as subtraction: `Ratio=2−ΔΔCt` | `$Ratio = 2^{-\Delta\Delta{Ct}}$` | base digit run directly followed by `−` + symbol run in a standalone formula line — power or minus? decide from source context |
+| Numeric textbook heading prefixes left from the source book: `### 9.1.2 评估模型准确性`, `# 10 General Linear Model`, `## 7.3 相关性统计检验` | strip the prefix (`### 评估模型准确性`); user asks for this alongside formula repair ("各个标题的数字编号需要删除") | `^#{1,4}\s\d+(\.\d+)*\s` on heading lines (exclude fenced code — R/knitr output lines start with `## ` too) |
 | Wording that misstates the formula's condition (e.g. "协方差矩阵是单位向量" for the identity-matrix condition) | 单位矩阵 $\boldsymbol{I}$ | read the claim against the formula |
 
 Rule of thumb: math that "renders but looks wrong" is usually a copy-paste
@@ -63,12 +69,25 @@ After any math-repair pass, sweep the touched section with
 `grep -n '−' file` (scoped to the section if U+2212 is legitimate
 elsewhere) and normalize inside `$…$` spans.
 
+**V4A hunk contiguity in code-fence-heavy notes** (2026-10 regression-note
+case, 2 failed hunks): a hunk whose old_string joins two prose paragraphs
+that have a ``` code block between them in the actual file will be rejected
+(`hunk N not found`) even though both paragraphs exist — the patch validator
+matches contiguous text. When repairing notes interleaved with R/knitr
+output blocks, split such hunks into one hunk per contiguous prose run; the
+failure message quotes nearby lines, use them to re-anchor. Verify with a
+full-file re-read before resubmitting, not a fresh guess.
+
 ## Workflow
 
 1. Read the target section with targeted `read_file(offset, limit)` — do NOT
    trust an earlier whole-file read for exact line content (a single dropped
    blank line breaks a dense patch; see safe-file-editing's multi-hunk
-   discipline).
+   discipline). If the note is a copy of an identifiable web page or book
+   chapter (blog, 统计笔记-style book, course slides), fetch the original
+   HTML first — its MathJax spans (`<span class="math inline">\(…\)</span>`)
+   are ground truth for what the copy flattened (2026-11: `Ratio=2−ΔΔCt`
+   restored from the source's `\(Ratio = 2^{-\Delta\Delta{Ct}}\)`).
 2. Enumerate EVERY defect class first and list them, so the fix pass is
    complete in one go.
 3. Fix everything in ONE V4A `patch(mode='patch')` call — dozens of separate
@@ -100,6 +119,15 @@ Expect zero unbalanced braces, zero unmatched environments, zero leftovers.
 same file — scope every scan to the repaired section, then grep the whole
 file once more for accidental over-reach.
 
+**False positives when the note contains R/knitr code blocks** (2026-10
+regression-note case): R console output is prefixed `## ` — a naive
+`^#{1,4}\s\d+` heading scan flags `## 1 1.484210 1.393923 …` (a data row) as
+a numbered heading; R code like `iris$fitted` / `xx$fit` breaks
+odd-$-count line checks (the `$` is the list accessor, not math). Every
+verification pass over such notes must toggle a fenced-code state machine
+(`in_code` flip on ```` ``` ```` lines) and skip code spans before judging
+headings, `$` parity, or "leftover garbled formula" patterns.
+
 ## Obsidian rendering note
 
 MathJax handles `$$…$$`, `\begin{align}`, `pmatrix`, `cases`, `\boldsymbol`,
@@ -113,3 +141,22 @@ Session case log with a full worked example: `references/case-mahalanobis.md`.
 Scraped-stats-note case (T-test/Z-test sections: bare HTML formulas,
 μ-as-LHS error, reversed t-domain, and the patch-vs-Unicode-minus false
 success loop): `references/case-ttest-ztest-scrape.md`.
+
+Statistics-notes book-copy cases (多重检验校正.md + 生物实验统计分析.md:
+source-recovery via `section-N.html` MathJax spans, the source's own
+arithmetic error, i-vs-R notation error, a flawed "break at first failure"
+BH loop description, NBSP heading after patch):
+`references/case-statistics-notes-scrape.md`.
+
+But when verification genuinely FAILS, the source itself may be wrong
+(verified 2026-11: 余光创《统计笔记》writes `(99%)^20 = 98%` in an α=0.001
+sentence where the base must be 99.9% — 0.99^20=81.8% vs 0.999^20=98.0%).
+Fix the verified-wrong number and report explicitly that the source erred,
+so the user can challenge it.
+
+NBSP-in-heading hazard after patching (2026-11 case): the patch tool's
+fuzzy whitespace matching can write U+00A0 into a repaired heading
+(`## 8.3 Q value` → `##\xa0Q value`), which strict CommonMark parsers will
+not render as a heading at all. After any patch touching heading lines,
+normalize heading whitespace (`' '.join(line.split())` on `#`-prefixed
+lines) and re-print headings with `repr()` to confirm plain ASCII spaces.

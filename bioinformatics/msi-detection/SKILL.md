@@ -1,6 +1,6 @@
 ---
 name: msi-detection
-description: Microsatellite Instability (MSI) detection workflows — msisensor-pro usage, baseline construction, threshold determination, anomaly detection, cancer-type stratification.
+description: "Microsatellite Instability (MSI) detection workflows — msisensor-pro/TopMSI usage, baseline construction, threshold determination, result collection, ROC evaluation, cancer-type stratified analysis, cohort prediction."
 tags: [msi, microsatellite, cancer, bioinformatics, msisensor-pro, anomaly-detection]
 triggers:
   - MSI detection or analysis

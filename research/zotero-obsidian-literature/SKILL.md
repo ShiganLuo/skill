@@ -127,3 +127,4 @@ See `templates/literature_note_frontmatter.yaml` for a clean YAML frontmatter sp
 6. **Bare bibtex values** (year = 2024 without braces) - regex must handle
 7. **Nested braces** (e.g. journal = {{Nat.}{Cell}{}}) - brace-stack parser, not regex
 8. **`{{zoteroSelectURI}}` is a Handlebars helper**, not a field - register in node
+9. **Obsidian ≥1.15 不再支持 ES5 插件(2026-10 官方确认)**: Citations 0.4.5 是 ES5 编译产物,加载即报 `TypeError: Class constructor FE cannot be invoked without 'new'`(issue #288,修法=重编到 ES2018,PR #289)。本地等效补丁: 把 main.js 里全部 14 处 `_super.apply(this, arguments)` / `_super.call(this[, args])` 换成 `Reflect.construct(_super, [args...], this.constructor)`(apply 形态的 arguments 直接透传,无需括号)。实测方法: /tmp/citetest 里 mock 'obsidian' 模块(**基类必须是原生 ES class** 才能复现)+ 原生 Worker mock,`node test.js` 先复现后验证;补丁版备份在 /tmp/cite_backup_*/。上游仓库已 4 年未动,若日后更新插件会覆盖补丁,重打即可。
