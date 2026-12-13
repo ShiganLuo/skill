@@ -20,7 +20,7 @@ rule some_analysis:
     run:
         log_path = str(log)
         try:
-            open(log_path, "w").close()                          # 1. clear old log
+            open(log_path, "a").close()                          # 1. init log (append)
             rule_logger = setup_logger("some_analysis", log_file=log_path)  # 2. structured logger
             current_time = time.strftime("%Y%m%d_%H%M%S", time.localtime())
             rule_logger.info(f"Start some_analysis for sample {wildcards.sample_id} at {current_time}")
@@ -32,7 +32,6 @@ rule some_analysis:
             with open(script, "w") as f:                         # 3. write .sh script
                 f.write("#!/bin/bash\n")                          #    NOT #!/usr/bin/env bash
                 f.write(" ".join(shlex.quote(str(item)) for item in cmd) + "\n")
-                f.write(f'echo "some_analysis for {wildcards.sample_id} at {current_time} completed successfully"\n')
             shell(f"bash {script} >> {log_path} 2>&1")           # 4. no shlex.quote on script/log_path
         except Exception as e:
             with open(log_path, "a") as f:
@@ -42,7 +41,7 @@ rule some_analysis:
 ```
 
 **Key differences from old pattern:**
-- `open(log_path, "w").close()` — clears old log before run
+- `open(log_path, "a").close()` — log init; append keeps rerun/ retry history
 - `setup_logger()` from common.smk — structured logging with timestamps
 - `rule_logger.info(...)` — start/end markers in log
 - `#!/bin/bash` — not `#!/usr/bin/env bash\nset -euo pipefail`
@@ -55,6 +54,31 @@ rule some_analysis:
 **PITFALL**: Do NOT embed sed/awk/grep in .smk run blocks. Shell escaping across Python to bash to sed is fragile. Use Python in bin/ instead.
 
 **PITFALL**: Do NOT wrap rule definitions in `if/else` in module .smk. ALL rules must be unconditionally defined. The subworkflow decides which rules to `use rule` based on config. Input functions should also be unconditional — each rule has a fixed input path. The subworkflow chains rules as needed.
+
+## Contamination-mixture estimation (DecontX-class) pitfalls
+
+Estimating per-cell contamination fractions as mixture weights over
+per-source expression profiles (ambient / co-encapsulation correction):
+
+- Define contamination as mixture mass on sources of a DIFFERENT label,
+  not `1 - beta_own`: same-label sibling sources (per-sample profiles of
+  one cell type, over-split clusters) are statistically non-identifiable
+  and EM splits weight between them arbitrarily, inflating rho of clean
+  cells to ~0.5. rho = 1 - sum of beta over same-label sources.
+- Estimate the own-source profile leave-one-out (subtract the cell's own
+  counts from its class sums before normalizing): the cell in its own
+  profile otherwise absorbs its contamination and rho is biased low
+  (~2x on heavily contaminated sources — the safe direction; state it as
+  a limitation, don't silently over-tune).
+- Source profiles are themselves contaminated (e.g. defensin ambient in
+  T-cell profiles and T-block RNA in epithelial profiles): one
+  fit-and-subtract pass cannot clean both directions — refit profiles on
+  the corrected counts and estimate residual contamination for a few
+  rounds, each round subtracting only its own fitted estimate.
+- Guard tiny sources (per-sample splits can fall to a handful of cells):
+  exclude sources below a min-cells threshold from the model and leave
+  their cells uncorrected (rho=0, flagged in the per-cell table) — a
+  noisy tiny profile can steal cross-label mass and subtract real counts.
 
 ## scRNAseq Pipeline Architecture
 

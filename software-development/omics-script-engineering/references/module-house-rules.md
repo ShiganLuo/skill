@@ -60,6 +60,35 @@ round-trip maintained twice). Live exemplar: `te_modification.py
 --group-samples '{"youth":["s1"],...}'` (same shape as
 `Params.fiberseq_mods.group_samples`); the removed `_group_samples_spec()`
 string builder + `split(",")/split("+")` dissection is the counter-example.
+When the engine CLI additionally accepts a FILE PATH for the same object
+(inline JSON or JSON file), the CONFIG still carries the native dict and
+the schema declares that single type — the path form is CLI-only; a str
+in the config fails schema validation on sight.
+
+## Output h5ad mirrors the DOWNSTREAM consumer contract
+
+When a module's h5ad feeds an existing consumer chain (scanpy auto
+annotation, pseudobulk), the deliverable mirrors the CONSUMED contract
+exactly: same obs/var copied from the counts input file (which IS the
+structural template; rows/cols stay in its file order), same layer keys
+and dtypes (e.g. merged count contract: X = `layers["counts"]` = raw
+counts float32), no analysis extras in the file. Contamination /
+annotation info belongs in side tables and figures; embeddings and
+provenance go to TSV/JSON — never extra layers/obsm/uns in the consumed
+h5ad, or it is no longer a drop-in swap and the downstream re-edit
+question returns. A post-hoc "make it look like the template" derivation
+script is a stopgap; the contract belongs in the module's declared output.
+
+- An annotation-type input (labels h5ad) is OPTIONAL with a self-derived
+  fallback: labels given → they define the model's source classes; labels
+  absent → the engine derives source classes itself (de-novo Leiden
+  clustering of the counts — DecontX's label-free fallback), never
+  require an artifact a regeneration loop would make circular. Shape:
+  input function adds the optional file to its returned dict only when
+  configured, the run block appends the flag conditionally, the CLI flag
+  defaults to empty, and cache fingerprints skip empty paths while
+  recording an `absent` marker (a bare skip would collide the labeled and
+  label-free runs onto one stamp).
 
 ## Statistics + significance plotting come from the house scripts (vendored)
 

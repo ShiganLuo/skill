@@ -137,6 +137,12 @@ Is the tissue and cell type composition well-characterized?
 7. **Failing to validate low-frequency automated predictions with marker evidence**: Some automated annotation tools produce plausible-sounding labels for every cell, even for rare populations with only 50–200 cells. Without marker validation, a CellTypist label of "plasmablast" for a small cluster cannot be trusted.
    - *How to avoid*: For any cluster containing fewer than 500 cells, perform manual marker validation regardless of automated confidence scores. Examine at least three canonical positive markers and confirm that two to three negative markers are absent. For very rare populations (< 0.5% of cells), consider whether the biological question requires this level of granularity before reporting.
 
+8. **Picking one interpretation of an ambiguous marker category**: A request like "add stem cell markers" spans biologically distinct panels — pluripotency/ESC factors (POU5F1, NANOG, KLF4, SALL4), adult tissue stem/progenitor markers (SOX9, LGR5, PROM1, ALDH1A1, SUSD2, MCAM, THY1), and germ-line markers (DDX4, GDF9, BMP15, KIT). Pluripotency factors are near-zero in adult tissue and do not answer an adult stemness question by themselves.
+   - *How to avoid*: Treat such category names as an umbrella: present the standard sub-panels as separate grouped rows and confirm scope, or include all of them when the user wants everything. Never silently pick one tier. See `references/stem-cell-marker-panels.md` for the panel hierarchy and gene lists.
+
+9. **Finalizing marker panels before checking the annotation**: Row-per-marker dotplots keep a row for every listed gene even when the gene is absent from the object, leaving empty rows; gene names diverge across species and annotations (e.g. LIN28B present but LIN28A/SOX2 absent in macaque).
+   - *How to avoid*: Intersect the candidate list with `adata.raw.var_names` before plotting; drop absent genes or swap to the paralog/alias actually present (check with a fuzzy name search), and keep panel rows dense.
+
 ## Workflow
 
 1. **Quality control and preprocessing**:

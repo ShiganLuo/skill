@@ -20,6 +20,39 @@ description: Use when validating scripts. Test on subsets, not full data.
 - If a validation run exceeds ~2 minutes, stop and ask - it should have
   been a subset run.
 
+## Module-pipeline single-unit smoke (fake root)
+
+To exercise a Snakemake module's whole checkpoint chain on real data in
+minutes, build a FAKE root instead of running the full tree:
+
+1. `fake/<tissue>/<counter>/<mode_dir>/deg_<tissue>/<contrast>/<cell>/`
+   holding a symlink to one real unit's DEG table; copy that
+   tissue/counter's `compare_design.json` into `fake/<tissue>/<counter>/`.
+2. Point the module's root at it in the config's OWN Params subtree
+   (`Params.<module>.root`) and set `outdir`/`logdir` to scratch. A
+   top-level `root` key is ignored: the module falls back to `indir` and
+   the smoke silently scans the FULL tree.
+3. Run the module's sentinel target (e.g. `enrichment.done`) with the
+   same container flags the real run uses. The whole chain (unit
+   discovery → data-driven rosters → per-set products → composite
+   indexes → sentinel) then builds around the single unit in minutes.
+4. Mirror the production config shape (figures on, optional legs on) —
+   a tables-only smoke skips exactly the code paths that break on real
+   names (parentheses, commas, slashes in set names).
+
+Pitfalls:
+
+- Two snakemake runs sharing one outdir race on discovery outputs
+  (`units.txt`, rosters): the slower run's stale roster poisons the
+  faster one with units the fake root cannot supply. Kill strays BY PID
+  before rerunning — `pkill -f <pattern>` whose pattern text also
+  appears in the kill command self-matches and aborts the cleanup
+  mid-script, leaving both runs alive.
+- A smoke run accidentally pointed at the real tree (root fallback) is
+  still harmless IF its outdir is scratch — read-only inputs — but it
+  will burn an hour; check the discovered unit count in the first
+  checkpoint log line before letting it run.
+
 ## Why
 
 During the Fiberseq motif_scan/profile optimization (2026-10), repeated

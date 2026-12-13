@@ -189,7 +189,7 @@ The simplified pattern becomes:
 run:
     log_path = str(log)
     try:
-        open(log_path, "w").close()
+        open(log_path, "a").close()
         logger = setup_logger(logger_name="my_rule", log_file=log_path)
         logger.info(f"Start for sample {wildcards.sample_id}")
         cmd = ["tool", "-i", input.fasta, "-o", output.vcf]

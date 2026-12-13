@@ -45,7 +45,8 @@ that tab works too; for pure "render and look", headless CLI wins.)
 Run through every item — these are the defect classes found in practice:
 
 1. **Text overflow / clipping** — label wider than its container box
-2. **Overlap** — text over text, arrow lines crossing through labels
+2. **Overlap** — text over text, arrow lines crossing through labels (audit per
+   the zone protocol below; a whole-image look is a nominator, not a gate)
 3. **Boundary collisions** — legend or labels touching/inside region boxes
 4. **Tofu (□)** — missing glyph coverage, especially CJK
 5. **Z-order** — connection lines showing through semi-transparent fills
@@ -161,8 +162,98 @@ pixel-DNA first pass scattered (fixed with per-row rungs + inter-row block
 interpolation); terminal prompt sharp at 120px, illegible at 48px → steer
 users away from text designs for WeChat/QQ.
 
+## Pre-delivery overlap audit (multi-panel raster figures)
+
+A figure is not deliverable on a single whole-image "any overlaps?" verdict — that
+question can return a confident false-clean at fine-text level while a real
+collision sits in the image. The user treats a delivered figure with element
+overlap as an unchecked deliverable. Audit by collision zone instead:
+
+1. Enumerate the zones BEFORE asking: subplot gutters (the right-hand panel's
+   long categorical y tick labels extend LEFT into the previous panel's body —
+   the classic matplotlib miss), legend boxes over dense data clouds, value
+   annotations vs bar tops / ylim, colorbars vs panel edges, suptitle vs panel
+   titles.
+2. One targeted question per zone, cropping that zone at full resolution, with
+   "no overlap" as an explicit allowed answer. Whole-image verdicts nominate;
+   zone crops decide. When the two disagree, the zone crop wins.
+3. Long categorical tick labels need reserved horizontal space — widen the
+   canvas and raise gridspec `wspace` (a 13-14in canvas at wspace≈0.5 absorbs
+   25-30 char row labels). Do not shrink the user's label fonts to fit.
+4. After any layout fix, re-run the SAME zone audit on the re-render — moving
+   elements to fix one collision can create another.
+
+## Text-collision disputes in raster figures (matplotlib etc.)
+
+When a collision question is about text inside a rendered figure PNG
+(axis labels, colorbar labels, rotated tick text), adjudicate it from
+crops, not from the full-figure pass:
+
+1. Full-figure `vision_analyze` only nominates suspects — it is unreliable
+   at the fine-text level and will report confident collisions that are
+   not there (or miss real ones).
+2. Crop the suspect zone at FULL resolution with PIL, then
+   `crop.rotate(-90, expand=True)` so 90°-axis text reads horizontally.
+   Vision mis-transcribes rotated text and hallucinates plausible-looking
+   strings built from neighboring labels — an overlap verdict whose
+   transcription contains text that does not exist in the artifact is
+   void; re-read it rotated before believing any collision claim.
+3. Ask for a literal transcription plus a STROKE-CONTACT verdict, with
+   "no overlap" as an explicit allowed answer ("笔画不相碰则回答无重叠"),
+   so "close together" is not escalated into "overlapping".
+4. If the rotated crop still cannot settle it, get numbers instead:
+   re-render through the generating code and compare text artists'
+   `get_window_extent()` boxes programmatically — but for `ax.annotate(...)`
+   labels call the BASE class explicitly,
+   `matplotlib.text.Text.get_window_extent(t, renderer)`: the Annotation
+   override unions the text bbox with the leader ARROW's extent, so every
+   gutter label reports a box reaching from its text to its data point.
+   A collision check built on the override reports a complete
+   all-labels-overlap graph while the rendered PNG is clean — when the
+   render and the check disagree, fix the check, not the layout. Same
+   family of check artifacts: run the bbox probe BEFORE any
+   `savefig(dpi=...)` loop — measuring after a high-dpi save against a
+   stale canvas renderer mixes coordinate scales and fabricates one-pixel
+   "overlaps" between panels that a fresh draw disproves; re-attach a
+   fresh `FigureCanvasAgg` before trusting either verdict.
+
+Fix pattern for label/label crowding in matplotlib panels: keep the
+text sizes the user chose and widen the layout gap (gridspec
+`width_ratios` middle band + `wspace`); shrinking their fonts to fit is
+a silent revert of their typography choice. When a ROTATED axis label
+is longer than its panel's extent (a ylabel at the chosen font size
+ingrows the axes height), it pokes into the neighboring panel's tick/
+label zone — widening horizontal gaps cannot fix vertical overgrowth:
+split the label into two lines (or grow the figure) instead. For dense
+scatter maps (UMAP/geo) with many per-point labels, drop per-point text
+for numbered markers (white number inside the marker) plus one key line
+under the axes — several `Cxx n=…` strings in a crowded region can never
+fit at fine-text level no matter the offset tuning.
+
 ## Pitfalls
 
+- **A vision pass rationalizes structural figure breakage.** A heatmap whose
+  value matrix was transposed relative to its tick labels — surplus labels
+  floating over blank space, zero baseline lying in the wrong direction — was
+  described as fully aligned and correct on repeated whole-image reviews.
+  Vision narrates what the figure plausibly is; it is not a wiring check. For
+  data figures the structural gate is programmatic — matrix shape vs
+  tick-label counts, neutral-baseline direction, cell-center RGB vs source
+  table (procedure in `scientific-figures`) — and vision only audits
+  appearance on top of a structurally proven render. The same failure hits
+  point-cloud presence/absence claims: a scatter-map region was reported
+  "clean, no residual points" while 100+ residual points remained in the
+  underlying data. Never gate residue or completeness on the picture —
+  enumerate the points from the data (label/coordinate query) and treat the
+  render as illustration only.
+- **A reported "misaligned / 歪了" layout can be impossible by construction** —
+  vision read panels sharing one gridspec column as edge-misaligned. Before
+  rewriting layout code for an alignment complaint, check the construction
+  (axes from the same gridspec row/column cannot misalign) and pin the real
+  defect from data or code instead (e.g. a clamped ylim proved by comparing
+  the data series range with the drawn range). Crop-and-look to localize,
+  but corroborate every geometry claim against the generating code before
+  editing it.
 - **Headless screenshots can show a WHITE/blank region while the DOM is fully
   rendered — trust DOM probes over the pixels.** CaptureScreenshot sometimes returns
   a frame that hasn't painted freshly-mounted or post-interaction content (seen twice:

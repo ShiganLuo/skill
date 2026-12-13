@@ -64,4 +64,15 @@ Trigger: updating generated reports/decks/figures, slide surgery.
 
 - Rebuilding figures from a REFERENCE figure set (deck/paper/report the user names as the model): export every reference figure and `vision_analyze` each one BEFORE rebuilding — titles/slide text mislead about what is plotted, and a substituted chart type reads as an evasive placeholder. Replicate chart type and annotation semantics exactly; slide-mapping and ambiguous-metric rules in `references/generated-deck-editing.md`.
 
+- Porting an ad-hoc figure script into a module: first verify the
+  DELIVERED figure actually realizes its source README's claims —
+  recompute every documented annotation from the data and vision-count the
+  labels drawn in the delivered PNG. Annotation loops keyed to the wrong
+  subset (e.g. matched against one group only) render NOTHING while the
+  README documents the labels; surface any documented-vs-rendered gap and
+  get the user's口径 decision before choosing which behavior the port
+  encodes. Regression-anchor the port at delivered-figure fidelity
+  (derived tables byte-identical; figures vision-equal or the diff source
+  named).
+
 - Structural slide surgery (remove + add slides) via python-pptx can corrupt the package (sldIdLst-only removal → duplicate zip part names on the next add_slide): prefer in-place slide rebuilds, `.bak` first. Full deck/report/figure-editing rules in `references/generated-deck-editing.md`.

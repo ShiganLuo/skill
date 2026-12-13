@@ -20,6 +20,16 @@ Trigger: any task start (red lines), plan requests, scope-limited orders, replie
   atomic step, then re-plan — never barrel through the old plan's
   remaining steps after being interrupted twice for the same issue.
 
+- An order that names ALL targets ("接入 A 流程和 B 流程") is complete:
+  wire every named target in one change, no re-asking which ones or
+  whether both are in scope — re-asking an answered scope question reads
+  as not listening. Same for data sources: when a wiring needs a mapping
+  (groups, designs, sample lists), FIRST look for the pipeline's own
+  designated derivation (design field, `sample_params.*`, node.py
+  fill-in) and consume it; offering "hand-fill a file" or "parse the meta
+  myself" for data the machinery already derives is the correction
+  trigger, not a proposal.
+
 - Over-declared resources ARE waste: when a benchmark shows
   `mean_load`/`cpu_time ≈ wall` on a rule declaring N threads, the rule
   reserves N cores per job of scheduler capacity it cannot use — report
@@ -108,15 +118,26 @@ Trigger: any task start (red lines), plan requests, scope-limited orders, replie
   mis-parsed; certifying the narrow question alone would bless a broken
   table.
 
+- A question about WHY a delivered artifact has a particular form ("怎么
+  变成了 X 产出的", "这个图哪里错了") is an audit trigger: verify with
+  evidence (the selection table row, the stats file the decision
+  consulted), state your understanding of the mechanism, and put the fix
+  list behind ONE go/no-go — no code or figure mutation before the
+  approval. If corrections start accumulating mid-turn ("不用修改",
+  "脚本不需要改", "上次的已经很好了"), the current mutation is the
+  problem: stop it, REVERT to the declared-good baseline, and deliver an
+  understanding statement for the user's audit — continuing to "fix"
+  through the corrections is the confusion they will call out.
+
 - Receipt-template violations that the standard template forbids by shape
   but real modules still carry — audit for them whenever touching a rule:
-  (a) `open(log_path, "w").close()` + `setup_logger` must sit BEFORE the
+  (a) `open(log_path, "a").close()` + `setup_logger` must sit BEFORE the
   `try:` — inside it, a setup failure corrupts the error path (the except
   handler's own log write then fails and masks the real error); (b) the
   generated script must NOT redirect to the log (`> {log_path} 2>&1`
   inside the script TRUNCATES the log the logger just wrote) — redirect
   only in the `shell()` call; (c) the script needs the
-  `#!/bin/bash\nset -euo pipefail` header and completion echo, with the
+  `#!/bin/bash\nset -euo pipefail` header and NO completion echo (finish marker = the run block's finally log line), with the
   command built as a list + join, never a raw f-string with line
   continuations; (d) `except` reports via `rule_logger.error` +
   `raise RuntimeError(...check the log file...)`, never a raw
@@ -128,3 +149,26 @@ the flat backup pool. (f) file MOVES the rule performs (tool writes flat into
  the relocation is part of the reproducible command (glob BOTH `sid.` and
  `sid-` prefixes — CNVkit tables are `<sid>.<ext>`, plots
  `<sid>-scatter.png`/`<sid>-diagram.pdf`).
+
+- Capability hints inside an instruction ("加载LLM环境变量", a credential
+  name, a tool name) identify the intended target — reconcile the target
+  choice against the hint BEFORE choosing what to run; LLM env vars point
+  at the LLM-annotation flow, not a compute module. Picking the wrong
+  target while holding the hint is the failure, not the instruction's
+  ambiguity.
+
+- After a correction states the deliverable's shape or basis ("输出要和 X
+  一样的", "要被下游直接处理"), the "which variant" question is already
+  settled: implement that shape immediately — do not re-open the design or
+  enumerate alternative interpretations and re-ask, a question whose
+  answer follows from the correction reads as not having listened. If
+  genuinely lost mid-correction, stop and wait for the explicit
+  instruction instead of spinning through readings.
+
+- 中间文件审计(“哪些是中间产物/还没清的”)的判定口径是模块 .smk 的
+  maybe_temp/temp 标记 + raw.json 登记交付物排除——先 grep 模块 temp 面、
+  逐一对盘再出清单;禁止用消费关系/可再生性/目录名推导“中间文件”(未标
+  记的裸 output 如 hifiasm assembly、cellranger outs 不是中间文件,即使可
+  再生;要清只能以“未标记可再生层”单独标注、单独征得同意)。回答“清
+  理过没有”先查 temp 标记件的盘面状态(自动删除是否已发生),区分“temp
+  自动清理已发生”与“手动清理未做”,不得混说。

@@ -40,6 +40,12 @@ after cleaning up partial outputs.
 
 ### 1. Incomplete STAR indexes
 
+> 2026-11-29 起临时写入改走 run 命名空间(`tmp_root/run_<hash8>`,见
+> Omics `docs/temp-space-cleanup-hardening.md`):STAR 的 outTmpDir 在
+> `<ns>/star_align/<flat>` 下,不再有 `<outdir>/.../tmp_star`。崩溃残留随
+> 命名空间收:成功重跑后自动清,或 `run.py --clean-temp`。下面的 index
+> 检查与整体删除原则不变。
+
 STAR `genomeGenerate` writes SA files sequentially. If killed mid-write, the
 index is unusable. Delete the ENTIRE index directory and tmp_star:
 

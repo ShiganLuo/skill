@@ -46,6 +46,8 @@ Do not load for blog posts, essays, personal portfolios, academic papers, or des
 
 ## Structural Template (the "解决什么问题" pattern)
 
+When a repo spec or house convention mandates a README's chapter structure (mandatory sections, fixed chapter order), the mandated structure wins over this template — apply the audience-first rules inside each mandated section, and never restructure a spec-conforming README into this shape.
+
 The opening section of a tool README should answer three questions in this order:
 
 1. **What does this tool do?** One sentence. No backstory.

@@ -40,7 +40,7 @@
 - **方案 D**:376 个执行型规则带 `benchmark:`(路径 = 该规则 log 路径去掉
   扩展名后内嵌 `.benchmark.<ext>`,如 `ngs_disambiguate.benchmark.tsv`);
   128 个聚合/dummy 规则(无 shell/run)不配。校准脚本
-  `tools/calibrate_resources.py`:在 workflow 输出目录下运行,扫描
+  `src/common/util/calibrate_resources.py`:在 workflow 输出目录下运行,扫描
   `benchmarks/*.tsv` 追加进 `resource_history.tsv`(append-only),按规则
   取 p90×安全系数(默认 1.3)出 `resources_suggest.tsv`(≥3 点才正式
   建议、单次调整限幅 ±30%、.OOM 标记按删失下界处理)——只出建议表,
@@ -90,5 +90,5 @@
   跑跑分集归档后再验收各阶段;跑分集 = 0.5/5/50 GB × 2-3 workflow,
   含一个多工作流并发配置。
 - OOM-only 重试分类(wrapper 写 .OOM 标记 + 只对 OOM 消耗重试)。
-- 校准数据积累:每次真实运行后跑 `tools/calibrate_resources.py`;数据
+- 校准数据积累:每次真实运行后跑 `src/common/util/calibrate_resources.py`;数据
   足够后 scale 公式退为冷启动插值(查表/插值优先)。

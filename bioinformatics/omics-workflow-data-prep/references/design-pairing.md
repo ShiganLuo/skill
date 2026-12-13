@@ -1,6 +1,11 @@
 # Design Pairing — Token Intersection Matching
 
-Implementation: `workflow/Omics/src/common/MetaUtil.py` → `build_design_pairs()`
+Implementation: `workflow/Omics/src/common/util/MetaUtil.py` → `build_design_pairs()`
+
+> Role flips across comparisons (a sample control in one comparison, experiment
+> in another) are NOT expressible here — use `run.py --comparison <file>`
+> (MetaUtil `build_comparison_pairs()`, explicit per-comparison JSON) instead;
+> it skips the design column entirely.
 
 ## Matching Algorithm
 
@@ -68,12 +73,12 @@ H3K4me3_WT      exp_WT              # {WT} ∩ {ABC} = ∅ → warning, skipped
 | `ctr_WT`     | yes | ctr | WT |
 | `ctrl_WT_KO` | yes | ctr | WT_KO |
 | `exp_WT`     | yes | exp | WT |
-| `input`      | no  | —   | — |
-| `ip`         | no  | —   | — |
+| `input`      | no  | —   | —   |
+| `ip`         | no  | —   | —   |
 
 ## Code Reference
 
-File: `workflow/Omics/src/common/MetaUtil.py`
+File: `workflow/Omics/src/common/util/MetaUtil.py`
 - `DESIGN_PATTERN = re.compile(r"^(ctr|ctrl|exp)_(.+)$")` (line 50)
 - `build_design_pairs()` method (line 121)
 - Returns `List[DesignPair]` where `DesignPair.organism`, `.ctr_sample_id`, `.exp_sample_id`, `.exp_group`

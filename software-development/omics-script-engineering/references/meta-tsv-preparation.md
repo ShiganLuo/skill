@@ -29,8 +29,18 @@ the right source and verify with the real parser:
    token intersection in `build_design_pairs()`. Group names feed output
    PATHS (`{ctr_group}_vs_{exp_group}/...`), so take them from a `group`
    column whenever possible — the design-tag fallback derives the group as
-   the tag with `_`→space, injecting spaces into path components, and
-   identical tags on both sides collapse the comparison key.
+   the tag with `_`→space, injecting spaces into path components, and an
+   EMPTY `group` column makes both arms derive as the SAME contrast name
+   (design `exp_Test` + `ctr_Test` both yield group `Test`, pooling IP and
+   Input samples into one group), so the derived comparison is
+   `Test_vs_Test` with `groups: [Test, Test]` and `MetadataUtils.run()`
+   aborts with `duplicate group name`. Fix = fill distinct arm names per
+   comparison in the `group` column (e.g. `IP_Test`/`Input_Test`) or
+   hand-fill the config comparisons block; the group names feed output
+   paths, so use path-safe distinct names. The repo's
+   `assests/test/meta_<Workflow>.tsv` doubles as the column template AND
+   the workflow test fixture — an empty `group` column there fails the
+   test suite with exactly this error.
 2. **One row per sample directory; `sample_prefix` = the common filename
    stem** (everything before `_S\d+_L\d+`). Point `fastq_dir` at the
    per-sample directory — the parser scans it, matches files by prefix, and
@@ -71,6 +81,13 @@ the right source and verify with the real parser:
    when the workflow gates analyses on comparisons, also assert `design`/
    `group` landed on the samples and `build_design_pairs()` yields the
    expected pairs.
+   Probe facts: the `MetadataUtils` constructor loads nothing —
+   `samples_dict` fills only inside `run()` and `build_design_*()` on a
+   fresh instance returns empty. To see the derived design, call `run()`
+   (catching the validation `ValueError` it may raise) and print
+   `mu.column_design`: the error names the offending
+   `design.<scope>.comparisons.<name>` entry and `column_design` shows the
+   whole derived groups/comparisons dict in one look.
    Run it with `-u` and expect minutes when multi-lane samples force real
    cat-merges of large FASTQs — that is the verification working, not a
    hang; cap with `timeout` and judge success from the per-sample log

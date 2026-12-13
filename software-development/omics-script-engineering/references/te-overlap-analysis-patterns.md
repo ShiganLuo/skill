@@ -74,6 +74,23 @@ The standard TE overlap figure has two panels sharing x-axis (TE subfamilies):
 
 Layout: `gridspec_kw={"height_ratios": [1, 2]}`, `sharex=True`
 
+## Point-in-TE queries (mutation position → covering families / nearest TE)
+
+Intervals sorted by start have NON-MONOTONIC ends: a short interval can sit
+in front of a long enclosing one, so a containment walk that exits on the
+first non-covering end silently misses covering families. Walk left over
+candidates while `start[i] >= pos - max_len` (precompute `max_len` = longest
+interval per chromosome), testing `start[i] <= pos <= end[i]` per candidate;
+a `set` of families per position keeps multi-family overlaps (a point in two
+families counts once per family — family counts are then not additive across
+families, and that must be stated in the README).
+Nearest-TE distance = 0 inside, else distance to the MERGED union of
+intervals (merge overlapping first, then bisect) — distance to raw intervals
+double-counts overlaps and is not the distance to "any TE".
+Dedupe query positions across samples first (same position queried by 10
+samples is one lookup + per-sample aggregation), and normalize contig names
+(strip `chr`) between the VCF and the BED before any join.
+
 ## Filtering
 
 Filter subfamilies with < 3 total loci to avoid noisy boxes. Limit to top N subfamilies by overlap metric.

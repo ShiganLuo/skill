@@ -30,7 +30,7 @@ modules/<tool>/
 
 The `.smk` file follows the standard `modules.md` template exactly:
 
-1. `open(log_path, "w").close()` - clear old log
+- `open(log_path, "a").close()` - log init (append keeps history)
 2. `setup_logger("rule_name", log_file=log_path)` - unified logging
 3. `current_time = time.strftime(...)` - timestamp
 4. `script = os.path.join(sample_outdir, f"tool_{current_time}.sh")`
@@ -277,7 +277,7 @@ This revises the earlier rule "no `import shlex` in `.smk`". The `.smk` DOES nee
 Ad-hoc verification for extracted scripts should check:
 
 ### .smk layer (modules.md compliance)
-1. `open(log_path, "w").close()` present
+1. `open(log_path, "a").close()` present
 2. `setup_logger(...)` called
 3. `current_time` timestamp used for script filename
 4. `cmd = [...]` list construction

@@ -7,7 +7,16 @@ Trigger: git push, shared dirty tree, rollback requests, patch failures.
   or `-u`, stage only the files you touched, and for a shared file stage
   only YOUR hunks (`git diff <file>`, keep your hunks, `git apply --cached`)
   — committing a concurrent session's half-done work breaks their
-  verification and misattributes yours.
+  verification and misattributes yours. Classify per HUNK by content
+  (added lines naming your feature), build the filtered patch as the diff
+  header plus your selected `@@` hunk bodies, and verify the split before
+  EVERY commit: `git diff --cached --stat` carries exactly your lines
+  while `git status --short` still shows theirs unstaged. Re-classify
+  immediately before staging — concurrent sessions edit and commit files
+  all session long, so a file that was clean at session start can carry
+  foreign hunks by commit time (including inside regions you wrote: a
+  sibling may reformat your committed paragraph), and a stale
+  classification stages their newest work under your message.
 
 - A patch that suddenly fails to match (or a file that no longer matches
   your model of it) usually means the USER hand-edited that file mid-task —
@@ -43,7 +52,12 @@ Trigger: git push, shared dirty tree, rollback requests, patch failures.
   that zero occurrences of the old token remain. A scripted replace that
   captures an indent group must reopen the replacement with that indent —
   one that opens with the statement de-indents every site; and never gate
-  .smk edits with py_compile (not Python; gate is snakemake -n).
+  .smk edits with py_compile (not Python; gate is snakemake -n). The patch
+  tool also normalizes the replacement's leading whitespace to the matched
+  block's — an indentation-only change silently does nothing (and mixed
+  tabs/spaces survive as an IndentationError); fix indentation with a
+  scripted line rewrite that asserts the target line count, then
+  py_compile before moving on.
 
 - When the user orders a rollback to a specific earlier state ("退回到 X
   的那个版本"), identify the boundary commit and `git revert --no-edit` ONLY
@@ -64,10 +78,16 @@ Trigger: git push, shared dirty tree, rollback requests, patch failures.
 
 - "推送所有修改" means ALL dirty files, not just this session's edits:
   the tree routinely carries the user's own uncommitted work alongside
-  yours, and they expect it all in the push. NEVER carve the push into
-  "mine" vs "not mine". Before committing, `git status --porcelain` +
+  yours,  and they expect it all in the push. NEVER carve the push into
+  "mine" vs "not mine" (scope follows the wording: 「推送你自己修改的」 is
+  selective hunk staging per the first bullet; 「推送所有修改」 is
+  everything here). Before committing, `git status --porcelain` +
   `git diff` every dirty file, group into logical commits, review each
-  diff, report the push range after; when the user gates the push on tests
+  diff — FOREIGN code rides along only after the same smoke check your own
+  changes get (parse/list-rules for .smk, py_compile for .py, even for
+  whitespace-only edits), and a deletion commit claiming the content
+  「已并入 X」 must first grep X for a distinctive phrase from the deleted
+  file, else the claim is false history — report the push range after; when the user gates the push on tests
   (「测试成功后推送」) run `run.py --test all` to green FIRST and confirm
   failure-exempting test judges fail CLOSED on unexpected errors. Never
   drop or stash the user's dirty state to push a clean tree. A concurrent
@@ -79,6 +99,19 @@ Trigger: git push, shared dirty tree, rollback requests, patch failures.
   if not, proceed and note theirs at the end.
 
 ## 补充(自 git-multi-session.md 合并)
+
+- The write guard refuses overwriting a file a sibling session modified
+  after your last read (`stale_write_blocked`). Recovery: a fresh FULL
+  `read_file` (a paginated offset/limit read does not satisfy the guard)
+  then rewrite — but first diff your draft's assumptions against what the
+  sibling changed (CLI shapes, config keys, defaults) and MERGE their
+  choices in; a draft written against the older state pasted wholesale
+  silently reverts their work. When a sibling's edits change an interface
+  YOUR files consume (they rewrote the run block's CLI token shape while
+  you own the engine), don't race the file: confirm scope division with
+  the user, then make your side accept BOTH the shape the sibling emits
+  and every legacy invocation shape (normalize multi-value vs
+  comma-separated at parse; verify with one run per shape).
 
 - NEVER `git stash` on this shared tree to back out one edit — the stash
   takes the WHOLE working tree, silently sweeping every session's
@@ -104,23 +137,6 @@ Trigger: git push, shared dirty tree, rollback requests, patch failures.
 - Back out broken one-off helpers rather than keeping compat wrappers when
   nothing else imports them - grep the repo for the old symbol name first to
   confirm.
-  name — ssh only auto-offers `id_rsa`/`id_ed25519` etc., never
-  `~/.ssh/github`. Confirm with `ssh -i ~/.ssh/<name> -T git@github.com
-  -o IdentitiesOnly=yes` succeeding where bare `ssh -T` fails, then add a
-  `Host github.com / IdentityFile ~/.ssh/<name> / IdentitiesOnly yes`
-  entry to `~/.ssh/config` once — git inherits it and pushes work from
-  then on.
-  the tree routinely carries the user's own uncommitted work (run.sh
-  example flips, module fixes) alongside yours, and they expect it all in
-  the push. Before committing, `git status --porcelain` + `git diff` every
-  dirty file, group into logical commits (session's changes separate from
-  the user's pre-existing ones, each with an accurate message), review
-  the second commit's diff before committing it, and report the push range
-  (`<old>..<new> main`) after. Never silently drop or stash the user's
-  dirty state to push a clean tree. When the user's pre-existing hunks
-  interleave with yours in the SAME file (a template value beside your
-  new keys), do not hunk-surgery them apart — let the small foreign hunk
-  ride in your commit and name it in the commit body.
 - When node.py's registered outfiles DISAGREE with the subworkflow smk's
   module-config outdir (module writes `{outdir}/variation/...` while
   node.py still registers `{outdir}/mutation/...`), check `git status` +
@@ -132,3 +148,11 @@ Trigger: git push, shared dirty tree, rollback requests, patch failures.
   registration guards (e.g. register the spectrum output only
   `if designPairs:`), so gating semantics move to node.py rather than
   disappearing.
+- The git INDEX is shared too: another session may leave STAGED changes
+  in it (e.g. `git rm` of a file mid-refactor). A plain `git commit` sweeps
+  every staged change into YOUR commit under YOUR message — even when you
+  `git add`ed only your own file. Commit with an explicit pathspec
+  (`git commit -m ... -- <your paths>`) and check `git diff --cached --stat`
+  first; if a foreign staged change already rode along, `git reset --soft
+  HEAD~1` then recommit with the pathspec restores the other session's
+  staged state exactly.

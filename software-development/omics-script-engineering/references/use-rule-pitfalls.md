@@ -1,5 +1,28 @@
 # `use rule` Pitfalls
 
+## 别名 = `流程名_原始规则名`（强制，rerun 机制耦合）
+
+Every imported rule is aliased `as <Wf>_<original_rule_name>`
+(`use rule censat_run from fiberseq_censat as Fiberseq_censat_run`).
+run.py's `--forcerun`/`--forcerun-downstream` take the MODULE's direct rule
+name and auto-prefix the workflow name (`-w` value = WORKFLOW_DISPATCH
+key), so any other alias shape breaks rerun-by-rule-name. Corollaries:
+
+- Wildcard imports: `use rule * from <module> as <Wf>_*` — never insert the
+  module name (`Fiberseq_centromere_*` yields stuttering
+  `Fiberseq_centromere_centromere_extract` AND breaks the prefix formula).
+- Same rule name imported from two module INSTANCES (gatk_prepare as
+  fusion + SNP configs; `fastqc` from raw + trimmed; `sexcheck` in both
+  DNA/RNA arms) MUST keep a disambiguating qualifier
+  (`DR_RNA_fusion_*`, `DR_DNA_fastqc_raw`, `RNAseq_star_align_for_SNP`).
+  These exceptions do not satisfy the auto-prefix formula — the user reruns
+  them by passing the full alias (already-prefixed names pass through
+  untouched). Same for wildcard imports of multi-instance modules: their
+  qualified prefixes are load-bearing, do not collapse them.
+- The alias is the ONLY place the workflow name appears in rule naming;
+  rule names inside modules carry no workflow prefix (see
+  `module-naming-and-sif-lookup.md`).
+
 ## Module-level variables not inherited
 
 When importing a rule with `use rule X from module as Y`, module-level Python variables defined in the module's `.smk` are NOT accessible inside the imported rule's `shell:` block. `{VARIABLE}` in shell is treated as a Snakemake wildcard, not a Python variable.

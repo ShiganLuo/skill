@@ -40,6 +40,14 @@ set, reproducible script(s), and a methods document:
   one ("只保留最终版本,并去除版本号"). Cleaning up artifacts you
   created this session is always allowed, even under add-only output
   trees.
+- **Pilot/experiment outputs stay OUTSIDE the flow tree.** A trial run of
+  a not-yet-adopted analysis over pipeline data (estimator pilots,
+  correction experiments) writes to an independent results dir (e.g.
+  `/data/16T/luosg/results/<analysis>/<case>/`, run receipts under its
+  `scripts/`), never into `output/<project>/...` ("不要污染流程目录") —
+  the flow tree receives only products of adopted module runs; promote
+  outputs there when the method is adopted and the module chain consumes
+  them.
 - **Reruns must clean stale conditional artifacts.** A runner that
   writes failure lists / QC sidecars only when the condition occurs
   leaves the previous run's file behind when an `--overwrite` rerun now

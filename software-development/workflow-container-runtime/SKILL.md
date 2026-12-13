@@ -253,6 +253,7 @@ When a setuid install is impossible, alternatives are:
   TElocal_Toolkit` works). Fix in `_PIP_IMPORT_MAP`
   (e.g. `"telocal": "TElocal_Toolkit"`) — the SIF on disk is already good;
   rerun `apptainer all --force` (spec solve is cached) to confirm.
+- Snakemake's `--sdm` (and `--rerun-triggers`) are MULTI-VALUE args: `--sdm apptainer <targets...>` swallows the first target and errors `invalid choice: '<target>'`. Always write the single-token form `--sdm=apptainer` / `--rerun-triggers=mtime` when targets follow. Likewise `--apptainer-args='-B /data -B /home/luosg'` must be one quoted token. Direct `snakemake --sdm=apptainer` outside the repo runner binds almost nothing (it passes `--home <workdir>`, hiding $HOME scratch dirs and /data), so ad-hoc rule reproductions need explicit `--apptainer-args` binds for the script, data and output roots even though run.py runs need none.
 - A `fuse2fs not found, will not be able to mount EXT3 filesystems` INFO line
   is cosmetic and never blocks SIF execution — do not chase it.
 - When this lands in repo docs: one recommended path, the upstream INSTALL

@@ -17,7 +17,7 @@ Read the docx with read_file (auto-extracts text); critique from the extracted t
 4. Tables: broken/incomplete entries (unclosed parentheses, missing full names), unit plausibility (inhibitor doses are µM/nM, not mM), inconsistent granularity across rows, missing control columns.
 5. Text hygiene: draft leftovers ("图X：A或B" undecided alternatives), missing punctuation between clauses, doubled spaces, lowercase tool names (reactome -> Reactome).
 6. Citations: check the cited paper actually supports the claim (e.g. a Hallmark-collection paper cited for custom curated gene sets — cite the MSigDB main reference instead); per-model claims need per-model citation numbers.
-7. Structure: result sections that reference a layer of evidence with no preceding section establishing it (e.g. "transcriptional effects of variants" without a variant-characterization section before it).
+7. Structure: result sections that reference a layer of evidence with no preceding section establishing it (e.g. "transcriptional effects of variants" without a variant-characterization section before it). At each joint between subsections, audit the four transition failure patterns (premature closer, duplicated pivot, unanswerable promise, overclaimed negative) — defined in thesis-results-writing under "Repairing an already-drafted joint".
 
 ## Output style
 

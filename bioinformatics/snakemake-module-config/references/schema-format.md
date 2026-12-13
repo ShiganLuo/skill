@@ -10,7 +10,8 @@ Each field is a dict with these keys:
 
 | Key | Type | Required | Description |
 |-----|------|----------|-------------|
-| `type` | str | yes | One of: `str`, `int`, `float`, `bool`, `null`, `list`, `array`, `object`, `dict` |
+| `type` | str | yes | One of: `str`, `int`, `float`, `bool`, `null`, `list`, `array`, `object`, `dict`, `enum` |
+| `values` | list | with `enum` | Legal members for `type: "enum"`; applied to a list-valued field, each member is checked |
 | `required` | bool | yes | Whether the field must be present |
 | `nullable` | bool | no | Whether null is accepted (default: True per validator) |
 | `path` | str | no | `"file"`, `"dir"`, or `"prefix"` — marks as a filesystem path |
@@ -56,13 +57,12 @@ Each field is a dict with these keys:
 
 ## Validator behavior
 
-`SchemaValidator.validate(config)` checks:
-1. Top-level fields (except `genome`) — required/nullable
-2. `genome` section direct children — required/nullable
-
-It does NOT recursively validate nested structures. The schema serves as:
-- Documentation of expected structure
-- Path field discovery for test data generation (`generate_test_paths()`)
+`SchemaValidator.validate(config)` deep-walks nested dict structures at any
+depth and checks each leaf for declared-type conformance, nullability,
+required-ness, and `enum` membership. Extra config keys not covered by the
+schema are allowed (forward compatibility). Enum rejection reports the
+dotted key path and the legal values. A top-level schema node without its
+own `type` is treated as the properties map itself.
 
 ## Common mistakes
 
@@ -90,7 +90,10 @@ It does NOT recursively validate nested structures. The schema serves as:
 2. Mirror the config JSON structure
 3. Mark file/dir paths with `"path": "file"` or `"path": "dir"`
 4. Use `"type": "null", "nullable": true, "required": false` for optional fields
-5. Validate: `SchemaValidator().load(schema_path).validate(config)` returns `[]`
+5. Enum-typed fields declare `"type": "enum", "values": [...]`; use them to
+   reject illegal categories at validation time instead of adding runtime
+   guards in the .smk
+6. Validate: `SchemaValidator().load(schema_path).validate(config)` returns `[]`
 
 ## Reference files
 - `config/schema.schema.json` — meta-schema showing the format's own structure

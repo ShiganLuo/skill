@@ -1,11 +1,17 @@
 # Git push procedure for this repo (github.com over SSH)
 
-The repo remote is SSH; direct `git push` hangs until the SOCKS proxy is
-configured. Sequence: check `git config core.sshCommand`; if unset, set
+Network state CHANGES between sessions — never assume the proxy is needed.
+Probe FIRST: `timeout 12 ssh -T git@github.com -o StrictHostKeyChecking=accept-new`.
+If it authenticates, push DIRECTLY and make sure `git config core.sshCommand`
+is UNSET — a stale ProxyCommand pointing at a dead proxy breaks a working
+direct route (observed: proxy :1080 closed while direct SSH worked fine).
+Only when direct SSH hangs/fails (GFW blocks github SSH in some network
+states) fall back to the SOCKS proxy: set
 `git config core.sshCommand "ssh -o ProxyCommand='nc -X 5 -x 127.0.0.1:1080 %h %p'"`
-(SOCKS proxy on 127.0.0.1:1080 — GFW blocks github SSH; campus portal must
-be authenticated first, see memory). Verify reachability once with
-`timeout 15 ssh -o ProxyCommand=... -T git@github.com` before pushing.
+(SOCKS on 127.0.0.1:1080 — the proxy app must be running and the campus
+portal authenticated first, see memory), verify reachability once with
+`timeout 15 ssh -o ProxyCommand=... -T git@github.com` before pushing, and
+unset core.sshCommand after the push so the next session re-probes clean.
 
 If push is rejected (fetch first): `git fetch` and inspect BOTH directions
 (`main..origin/main` and `origin/main..main`) — this repo is shared across

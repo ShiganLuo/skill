@@ -109,7 +109,9 @@ Ice floats because it is less dense than liquid water.[1][2]
 - Claims from your own knowledge get no citation.
 - Conflicting sources: present both readings, each with its own id.
 - Quote exact figures, dates, and names as the source states them; flag gaps
-  explicitly ("no source found for X") instead of smoothing them over.
+  explicitly ("no source found for X") instead of smoothing them over. A
+  well-known figure whose source body you could not open (paywall) is not
+  yours to assert — mark it "verify against original" in the deliverable.
 
 ④ **Append the Sources block** with `sources.py render --cited-in <draft>` so
 the id → URL mapping is generated mechanically from the ledger, not retyped.
@@ -244,6 +246,17 @@ and read the `info: stats:` line to see the counts before picking a number.
   fetch the full text and locate the pipeline by grepping for tool names
   (aligners, callers, version strings) before writing "paper X does Y". A
   misattributed method is the claim a domain expert checks first.
+- **Shipping an author/title/DOI triple remembered from memory.** A DOI
+  that resolves is not a DOI that matches — before a reference list ships,
+  resolve every DOI (`web_extract https://doi.org/<doi>`) and title-check
+  the landing page against the citation text; when the remembered pairing
+  is shaky, look the paper up first (Europe PMC REST
+  `search?query=...&format=json` returns title/DOI/PMID as plain JSON, no
+  JS) and copy the verified triple; for full reference entries (author list,
+  volume, pages), NCBI `esummary.fcgi?db=pubmed&retmode=json&id=<pmids>`
+  returns every field in one batch call. The failure is silent — the wrong DOI
+  opens a real but unrelated paper — and a wrong DOI is the first thing a
+  domain reviewer checks.
 - **web_extract head+tail truncation on long publisher pages.** The Methods
   section often sits in the truncated middle. Fallback: `curl -sL <url>` the raw
   HTML, strip `<script>`/`<style>`/tags, and regex-search for the tool/keyword —

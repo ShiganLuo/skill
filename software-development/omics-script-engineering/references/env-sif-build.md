@@ -1,7 +1,14 @@
 # Provisioning a new repo env SIF (`/data/16T/Database/env/<name>/`)
 
-Every distinct module env yaml becomes a SIF the user builds once and
-registers. On this host the env dir carries a triple:
+Before provisioning anything, REUSE an existing SIF: the config `env` map is
+keyed per module, so several modules may point at ONE image. Known shared
+toolchain: `/data/16T/Database/env/function/function.sif` serves the python
+scientific stack (numpy, pandas, scipy, matplotlib) and NOT sklearn — a
+module that needs sklearn must drop the dep or get its own env. The module's
+own yaml still declares its true deps even when the config maps it to a
+shared SIF. Only when no image covers the toolchain: every distinct module
+env yaml becomes a SIF the user builds once and registers. On this host the
+env dir carries a triple:
 
 ```
 /data/16T/Database/env/<name>/<name>.yaml   # conda spec (kept beside the module's copy)

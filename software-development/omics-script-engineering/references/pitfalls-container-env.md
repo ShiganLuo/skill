@@ -86,7 +86,12 @@ Trigger: wiring any container/SIF, apptainer exit-255, tool CLI quirks, referenc
  prints while the actual script runs on unaffected: grep the output for
  the script's own log lines before treating the run as failed (or
  prefix `env -u CONDA_DEFAULT_ENV -u CONDA_EXE -u CONDA_SHLVL` to
- silence it).
+ silence it). Host `PYTHONPATH` (e.g. an agent venv) leaks the same way
+ but FAILS HARD: container python imports host packages of a different
+ version and dies on binary extensions (`ImportError: cannot import
+ name '_imaging' from 'PIL'`), so run container python with
+ `--cleanenv` (re-add what the tool needs via `--env`) or
+ `env -u PYTHONPATH`.
 
 - Tools that create scratch dirs in $CWD (RepeatMasker's `createTempDir`
   builds `$CWD/RM_<pid>.<date>` and only falls back to `-dir` when mkdir in

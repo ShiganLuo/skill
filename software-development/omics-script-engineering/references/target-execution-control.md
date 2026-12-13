@@ -97,5 +97,39 @@ cmd = build_snakemake_cmd(
   re-run. Always pair `--until` with `--forcerun` when the intent is to
   re-run only the specified job.
 - **`--target-jobs` is internal-only**: Snakemake marks `--target-jobs` as
-  "Internal use only". It works from CLI but is intended for programmatic API
-  use. Do not expose it; use `--until` / `--forcerun` instead.
+"Internal use only". It works from CLI but is intended for programmatic API
+use. Do not expose it; use `--until` / `--forcerun` instead.
+
+## Entry selection: existing-data deliverables must NOT enter via subworkflow
+
+When every input the deliverable needs already exists (counts matrices, merged
+tables, prior run outputs) and the work is just to re-render a figure/table,
+the entry point is `run_module.py` standalone or the bin script directly —
+never `run.py -w <subworkflow>`.
+
+Why: subworkflow DAGs rebuild any missing intermediate, and in this pipeline
+per-sample counting outputs (e.g. TEtranscripts per-sample cntTable) are
+declared `temp` and deleted after combine. A downstream-only request entered
+via the subworkflow therefore looks like "regenerate the whole counting
+chain" (9 STAR + 9 TEcount jobs in the ReplicationStress case) even though
+the final merged matrix already exists. The dry-run will show exactly this
+huge job list — that list is the signal the entry is wrong, not a cost to
+accept.
+
+Rules:
+
+- Data exists, only rendering/computation of a final table or figure is
+  needed → `run_module.py -m <Module> --config <cfg> -o <outdir>` (writes
+  receipt + effective config) or run the bin script directly.
+- Data genuinely needs producing/processing → `run.py -w <workflow>`.
+- Existing results from another dataset/run may be used as module input via
+  `counts_dir`-style config pointing at a staged copy; do not add those
+  samples to the project meta just to feed one figure — that silently expands
+  the workflow's sample set and its upstream workload.
+- If a dry-run for a "just the figure" request lists >1 job beyond the figure
+  rule itself, stop and switch entry points instead of launching it.
+- Engine `.py` edits are invisible to snakemake's rerun-triggers (the rule
+  invokes the script as an external program; only the .smk text is "code").
+  After changing a bin script, a plain re-run reports nothing-to-be-done in
+  seconds — delete the target output file (mtime trigger) or pass
+  `--forcerun <rule>`; the same applies to `run_module.py` invocations.

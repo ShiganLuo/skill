@@ -31,6 +31,14 @@ workflow/Omics/modules/<mod>/bin/<sub>/run.py  # Final consumer
 - When adding a new config field: update source JSON, schema JSON, run.py default setter, subworkflow passthrough, module smk reader
 - When removing a config field: clean the FULL chain -- source JSON, schema JSON, subworkflow passthrough, module smk variable+CLI arg, Python argparse def, function signature, all call sites
 - Index-building params go under `Params.<module>.index` sub-key, not mixed with alignment params
+- The user calls `config/<workflow>.json` the 总json (master config); `raw.json` in the output tree is its per-run instantiation written by node.py
+
+## genome.references field placement (per-reference metadata)
+
+- VALUES live in `config/<workflow>.json` `genome.references.<name>` entries (every workflow config duplicates the reference blocks it supports; a new per-reference field must be added to all of them, not just one workflow)
+- FIELD DEFINITIONS live in `config/schema.json` (the master schema) genome section, entries shaped `{type, path, nullable, required, description}` with the suffix `"(Per-reference fields, placed under genome.references.<name> entries (genome.default selects the active one))"`; per-workflow `<workflow>.schema.json` types `references` only as `dict` and does NOT enumerate per-reference fields
+- Known fields: `sex_chroms` (list) and `chrom_alias` (dict: RefSeq/GenBank/native accession -> standard chrN name, sourced from the NCBI assembly report). Other genomes' alias maps stay `null` until an authoritative table exists — never invent accession mappings
+- node.py `_resolve_genome_ref` normalizes `genome.default` and resolves the reference block; it WARNs on missing `sex_chroms` but applies no code fallback (hardcoded `GENOME_*` dicts were removed on purpose)
 
 ## ncRNAseq STAR Module Config Structure
 

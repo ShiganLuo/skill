@@ -20,6 +20,7 @@ category: bioinformatics
 | `fastq_1` | R1 绝对路径（单端则为唯一定向文件） | 实际 fastq 文件路径 |
 | `fastq_2` | R2 绝对路径（单端留空） | 实际 fastq 文件路径，单端测序留空 |
 | `workflow` | 工作流名称 | 根据数据类型和 parametes.txt 判断 |
+| `organism` | 参考基因组/物种别名；PacVar/Fiberseq 推荐 T2T（小鼠 `T2T_mhaESC_v1.5`、猕猴 `Mmul_T2T`） | 手填或 gen_meta.py `--organism`（PacVar/Fiberseq 默认 `T2T_mhaESC_v1.5`）；物种别名按流程解析（mouse 在 PacVar/Fiberseq → T2T_mhaESC_v1.5，显式基因组名不改道）；留空会打 ERROR 日志且样本记为 UNKNOWN |
 
 # 填充流程
 
@@ -110,6 +111,15 @@ mA_A_0_4_Rep1, mA_A_0_4_Rep2 → mA_A_0_4
 
 # 常见 Pitfalls
 
+## 0. 对比型 workflow 的 design 是 ctrl_TAG/exp_TAG，group 列必须互异
+对比型 workflow 的 `design` 列格式 `^(ctr|ctrl|exp)_(.+)$`（exp/ctr 按 tag
+token 交集配对，对比名 = `<ctr组>_vs_<exp组>`，对照在前）；分组型才是
+去重后缀的组名（见上方 Step 3）。`group` 列留空时两个实验臂都塌成同一个
+contrast 名，推导出的对比 groups 重复，`MetadataUtils.run()` 报
+`duplicate group name` 拒绝加载——每个对比的两个臂必须填互异的 group
+名（如 IP_Test/Input_Test），且组名会进输出路径。深度口径与验证探针见
+omics-script-engineering 的 references/meta-tsv-preparation.md。
+
 ## 1. fastq_2 列：单端留空，不是填 "NA" 或 "none"
 Snakemake 配置解析时，空字符串代表单端。填 "NA" 会导致路径拼接错误。
 
@@ -127,6 +137,15 @@ GSA 的某些记录没有 Run title，此时用 Accession 作为 sample_id。
 
 ## 6. paired-end 的 fastq_1/fastq_2 对应关系
 同一 sample_id 的 `_1.fq.gz` 和 `_2.fq.gz` 必须成对出现，路径在 fastq_1 和 fastq_2 两列。
+
+## 7. design 单字段无法表达多因子设计（结构性缺陷）
+每个样本的 design 只有一个 ctr/exp 角色。2×2 因子设计（如处理×时间：
+DMSO_P6/PlaB_P6/DMSO_P20/PlaB_P20 要出 4 个对比）中样本参与多个对比且
+角色翻转，design 列无解——换 tag、多 token 交集都绕不开，强凑会翻转
+对比方向（SV merged/only 语义反向）。绕行：在 config JSON 手填对比
+（手填优先于 design 推导）——PacVar 用 `Params.sv.comparisons`，RNA 链用
+`Params.DESeq2.group_pairs`，样本名列表显式声明，design 列可留空。详见
+workflow/Omics/assests/test/meta_tsv_filling.md Pitfall 7。
 
 # 输出模板
 

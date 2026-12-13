@@ -91,6 +91,14 @@ co_expr_doublet_score = adata.obs[cluster_mask][co_expr_mask]["doublet_score"].m
 
 **Do NOT remove cells just because of co-expression if doublet score is low.** This was a key lesson — the user corrected this contradiction.
 
+When doublet_score is UNINFORMATIVE — `predicted_doublet` all zero, or
+suspected fragments scoring at/below the cluster core — decide on per-gene
+program levels instead: BOTH programs at their own cores' full level in the
+same cells is a doublet/fragment regardless of score; a hybrid with each
+program partial (myofibroblast above) is transitional. Per-gene signatures:
+see the cluster-identity-block-audit reference of the scrnaseq-annotation-audit
+skill.
+
 ### Myofibroblast Identification
 
 Myofibroblasts (MFCs) express BOTH smooth muscle and stromal markers:
@@ -138,6 +146,20 @@ If you get `RuntimeError: anndata.settings.allow_write_nullable_strings is None`
 import anndata as ad
 ad.settings.allow_write_nullable_strings = True
 ```
+
+### anndata uns Serialization / Mid-write Corruption
+
+`adata.uns[key]` must hold a homogeneous structure — a mixed list of tuples
+(int, str, nested `[x, y]`) fails at WRITE time with "setting an array element
+with a sequence", after cheaper writes already landed. `write_h5ad` failing
+mid-write leaves a file that OPENS fine (obs/obsm shapes look consistent) but
+is an unreviewed partial state. Rules:
+
+- Serialize any record payload (cell lists, per-cell coordinates) as a
+  `json.dumps(...)` string in uns, not a heterogeneous list.
+- After any write failure: integrity-check the target (n_obs consistent across
+  obs/obsm/raw/obsp), restore from the pre-write backup, fix, re-run. Never
+  continue on a partially-written h5ad.
 
 ## Step 6: Re-annotate
 
@@ -299,6 +321,8 @@ im = ax.imshow(changes, cmap="RdBu_r", aspect="auto", vmin=-30, vmax=30)
 8. **annotate_all.py filename** — input must contain `_clustered.h5ad`
 9. **Assigning cell types to TE-dominated clusters** — keep as ERVK_high/Alu_high
 10. **Not checking sample distribution** — TE clusters may be sample-biased
+11. **Storing heterogeneous lists in adata.uns** — serialize as JSON string; on write failure verify and restore from backup before re-running
+12. **Deleting by criterion without showing the candidate list** — a threshold-based deletion can hit more cells than the user approved; list or index-scope the exact cells first
 
 ## Differential Abundance Analysis (Comparing Cell Composition Between Samples)
 

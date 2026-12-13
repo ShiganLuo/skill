@@ -11,4 +11,18 @@ For literature-derived alignment workflows:
 5. Reconcile coordinates before downstream wiring. Gene-local BAMs require a matching gene-local/combined annotation; never pass a whole-genome GTF to a gene-local BAM by assumption.
 6. Verify the complete subworkflow DAG, not only module `--list-rules`: check canonical upstream producers, downstream consumers, final outputs, and embedded analysis outputs.
 
+## Confusion audit protocol
+
+When the user says they feel you are confused and want to review your
+understanding, stop executing entirely and answer with three lists: (1) the
+settled rules and pending actions as you understand them, numbered for
+per-item approval; (2) an explicit misreading list naming each place you
+acted on an instruction that was never given; (3) open questions with a
+recommendation default each. Wait for approval before touching code or
+data again. After the audit the user's last accepted output is the
+baseline: revert unauthorized edits — including script changes layered on
+top of a "fix" the user never requested — instead of patching forward,
+and "the previous version was already good" means restore that exact
+rendering path, not a better one you prefer.
+
 This reference records a user-corrected workflow pattern: challenge first, verdict second, edit third; one-rule multi-pass execution; explicit upstream producer; final sample BAM plus embedded Tailer output.

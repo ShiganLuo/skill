@@ -66,6 +66,32 @@ def plot_cluster(self, adata, cluster_key="leiden", sample_key="sample"):
 
 This applies to: column names for scatter axes, cluster/sample keys, annotation columns, pseudotime column names, batch keys.
 
+## UMAP Figures: Numeric Ticks Required, No Grid
+
+Standing user preference for every embedding figure: keep the coordinate
+system WITH numeric tick values on both axes, remove grid lines. Scanpy's
+`sc.pl.umap(..., frameon=True)` draws the frame but leaves tick labels
+empty — restore them after drawing:
+
+```python
+sc.pl.umap(adata, color=key, title=key, frameon=True, show=False,
+           return_fig=True, save=False)
+fig = plt.gcf()
+from matplotlib.ticker import MaxNLocator
+for ax in fig.axes:
+    ax.grid(False)
+    ax.xaxis.set_major_locator(MaxNLocator(5))
+    ax.yaxis.set_major_locator(MaxNLocator(5))
+    ax.tick_params(labelleft=True, labelbottom=True)
+```
+
+Do NOT pass `order=` / `groups=` to `sc.pl.umap` — they are not forwarded
+to the scatter and raise `PathCollection.set() got an unexpected keyword
+argument 'order'`; legend ordering follows the obs categorical order
+(sort categories up front if needed). Verify delivered embedding figures
+visually for ticks/grid/ghost legend entries before delivering — a clean
+render without tick values fails the user's standard.
+
 ## batch_key Must Match mode_merge Column
 
 `mode_merge` creates `obj.obs["sample_id"]`, not `obj.obs["sample"]`. Any downstream function using a batch key (e.g., `sc.pp.highly_variable_genes(batch_key=...)`) must use `"sample_id"`. Using `"sample"` causes `KeyError`.

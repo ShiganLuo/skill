@@ -17,6 +17,31 @@ with open(script, "w") as f:
 This handles: values with spaces (`"heatmap and colorbar"`), semicolons (`"Pop5IP:Pop5Input;Rpp14IP:Pop5Input"`), empty strings.
 
 **Every module `.smk` that writes bash scripts MUST use this pattern.**
+The `shell()` invocation, however, uses BARE paths per modules.md §要点9
+(`shell(f"bash {plain_script} >> {log_path} 2>&1")` — no `shlex.quote`
+wrapper around the script/log paths; the spec forbids the wrapper and a
+compliance audit flags its presence). Quoting belongs only in the cmd
+join written into the receipt. Paths embedding data-derived names are
+protected by sanitizing the name where the PATH IS COMPOSED (below),
+not by quoting the shell() line.
+
+## Data-derived names in paths (gene sets, pathway names)
+
+Names from reference files (GMT set names, annotation display names)
+reach wildcard paths and filenames and carry characters unseen in
+testing:
+
+- **Spaces** (Reactome "Extracellular matrix organization"): a
+  `wildcard_constraints` class like `[A-Za-z0-9._-]+` silently turns
+  every such name into `MissingRuleException` with no hint. Constrain
+  name wildcards to `[^/]+`-equivalent (add ` ` to the class at minimum)
+  and quote every path interpolation.
+- **Slashes** ("Interferon alpha/beta signaling"): used as a filename
+  they split the output path into a nonexistent subdirectory and the
+  saver dies with "supply an existing directory". Sanitize path-hostile
+  characters (`/ \\ : * ? " < > |`) at the point where the PATH IS
+  COMPOSED — sanitizing only the basename of an already-split path
+  leaves the directory part mangled.
 
 ## `wildcard_constraints` for repeated wildcard patterns
 

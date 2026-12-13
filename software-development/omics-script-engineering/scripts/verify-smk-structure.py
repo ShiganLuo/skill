@@ -59,7 +59,7 @@ def verify(smk_path: str, expected_rules: list[str] | None = None) -> list[str]:
             ("setup_logger", "missing setup_logger"),
             ("os.makedirs", "missing os.makedirs"),
             ("log_path = str(log)", "missing log_path = str(log)"),
-            ("open(log_path", "missing log clear (open/close)"),
+            ("open(log_path", "missing log init (open/close)"),
         ]:
             if check not in block:
                 errors.append(f"'{name}': {msg}")

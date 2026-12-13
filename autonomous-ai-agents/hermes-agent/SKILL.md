@@ -184,6 +184,8 @@ hermes sessions prune       Clean up old sessions (--older-than N days)
 hermes sessions stats       Session store statistics
 ```
 
+Session occupancy/liveness (who holds a session, "open in another window" resume refusals, watching a live session without entering it): `skill_view(name="hermes-agent", file_path="references/troubleshooting.md")`.
+
 ### Cron Jobs
 
 ```
@@ -717,7 +719,9 @@ Spawn a subagent with an isolated context + terminal session.
 - **Not durable.** A backgrounded child is still process-local — if the
   parent process exits, the child is lost. For work that must outlive
   the process, use `cronjob` or
-  `terminal(background=True, notify_on_complete=True)`.
+  `terminal(background=True, notify_on_complete=True)` (the terminal
+  tool schema labels the parameter `notify`, but the runtime validator
+  rejects that name — pass `notify_on_complete`).
 
 Config: `delegation.*` in `config.yaml`.
 
@@ -913,6 +917,13 @@ and logs — avoids shell-escaping backslashes in bash.
 - **Tools/skills:** `/reset` starts a new session with updated toolset
 - **Config changes:** In gateway: `/restart`. In CLI: exit and relaunch.
 - **Code changes:** Restart the CLI or gateway process
+
+### Paste into the composer "doesn't work" (but the terminal pastes fine)
+The composer collapses pastes at/over 5 lines or 2000 chars into a
+`[Pasted text …]` file placeholder (full text kept, expanded at submit) —
+users read it as a failed paste. Forensics (`~/.hermes/pastes/`), threshold
+knobs, and a live-TUI repro:
+`skill_view(name="hermes-agent", file_path="references/troubleshooting.md")`.
 
 ### Skills not showing
 1. `hermes skills list` — verify installed

@@ -22,6 +22,12 @@ description: Use when expression heatmap or gene-set patterns look odd.
 
 # Procedure
 
+## 0. Ground "这张图说明了什么" in artifacts, not pixels
+
+Interpretation requests on pipeline output figures are answered from three artifacts in order: (1) the generating script beside the outputs — the Omics tree saves `scripts/` under each output dir and its docstring states the figure's PURPOSE and the exact thresholds/set names used; (2) the companion `data_*.tsv` tables or upstream result CSVs — recompute every number you plan to quote; (3) the pipeline source for any sign convention (e.g. DESeq2 contrast order in `modules/scanpy/bin/pseudobulk.py`), never the contrast key's word order. The answer states what the figure demonstrates with verified numbers, plus the honest scope of the claim.
+
+Pitfall — a vision-only reading of a diagnostic figure reliably overclaims or flips its message (reads "explains why GSEA is not significant" as "GSEA confirms activation"): use vision for layout and label text only; intent comes from the script docstring and numbers come from the tables.
+
 ## 1. Decode the metric before reading colors
 
 Classify the plotted statistic: relative (z-score, rank, KS/ssGSEA enrichment) or absolute (log2 TPM/counts). For any color-based claim, recompute the absolute per-set score (mean log2(TPM+1) of set genes per sample) as a table and compare against the figure.
@@ -31,6 +37,34 @@ Pitfall — same color ≠ same level in z-scored cross-cell-type panels: per-ge
 Pitfall — pale cell ≠ negative score: the colorbar is stretched by the row's extremes, so a POSITIVE mean-z (e.g. +0.10, above half the panel) renders near-white next to +0.5 leaders and reads as "low activity". Before explaining a pale cell, read the numeric table; the question often becomes "why is the leader high" not "why is this low".
 
 Quick triage — column-wide vs row-specific: if the suspect sample is depressed across ALL gene sets (compare its mean-z on every row), the cause is sample state/quality (cell-cycle fraction, culture state, library), not the pathway; corroborate with sample-to-sample correlation. Only a row-specific deviation on an otherwise-normal sample is candidate pathway biology.
+
+## 1b. One-sided reference-referenced heatmaps: artifact audit before biology
+
+When a reference-referenced heatmap (delta mean log2 expression vs a baseline
+group, e.g. fibroblast) comes out one-sided (nearly every cell the same sign),
+the pattern can be real (a quiescent reference makes every proliferation-linked
+set positive by construction) or artifact. Run the audit before any
+interpretation and report the numbers:
+
+1. Global baseline: mean log2 expression over ALL gene rows, same delta. If it
+   tracks the set deltas, the figure is a global shift (RNA content or
+   composition), not set-specific.
+2. Random-set null: about 200 random gene sets matched for size give the delta
+   null (mean and sd). Set deltas must sit clearly outside it; an all-red figure
+   whose sets sit inside the null is a normalization artifact.
+3. Denominator/composition bias: re-normalize with the high-variance feature
+   class excluded from the CPM denominator (e.g. TE rows when TE read fraction
+   differs several-fold between groups). Deltas moving materially means the
+   one-sidedness is compositional.
+4. Replicate spread, especially the REFERENCE group: a reference whose
+   within-group range is comparable to the effect size shifts the whole block;
+   inspect its samples first before interpreting anything.
+5. Set inter-correlation: |r| > 0.9 between set deltas = one latent axis
+   (usually proliferation vs quiescence); shared genes inflate r. Conclusions
+   are per independent axis (typically two: the proliferation axis and a
+   reversed/flat axis such as p53), never per module. For pathway-specific
+   claims use a proliferation-matched reference or residualize the dominant
+   factor.
 
 ## 2. Establish provenance before biology
 

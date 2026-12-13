@@ -36,7 +36,24 @@ line.
   figure is subset, apply the SAME subset to companion totals panels —
   family bars over four categories beside group totals over all events
   silently disagree.
-- **Real group names, always.** Never label figure groups "group1-specific
+- **Measure legend-adjacent placements at the SAVE dpi (pitfall,
+  2026-11).** Legend row layout is dpi-dependent: measuring text bboxes
+  at `fig.dpi` (100) and saving at `dpi=300` shifts rows progressively
+  (≈half a row pitch by mid-legend) so annotations land BETWEEN rows.
+  Set `fig.set_dpi(save_dpi)` before the measurement `draw()`, or attach
+  artists via `OffsetFrom(text_artist, ...)` so they resolve at final
+  render. Verify with pixel overlap of glyph-vs-row ink bands, not
+  vision (vision misreads small glyph colors and row pairing).
+- **Direction phrasing is relative to the EXPERIMENTAL group (user rule,
+  2026-11).** Effect direction annotations read "higher in <exp>" /
+  "lower in <exp>" (在实验组更高 / 在实验组更低) — NEVER "higher in the
+  control". Axis-end marks and ↑/↓ legend/label marks follow the same
+  referent. DA status arrows in stacked-bar legends go DIRECTLY AFTER
+  the cell-type name, one glyph per comparison in that comparison's
+  color (color identifies the comparison — multi-group safe), with an
+  arrow legend below mapping color → comparison ("ctrl vs exp" reading);
+  never positional ↑↓ strings, never parenthetical mark encodings.
+- **Real group names, always.** Never label figure groups "group1-specific (ctrl)" / "group2-specific (exp)"
   (ctrl)" / "group2-specific (exp)" — read the run's raw.json
   (`Params.<mod>.comparisons.<key>.control_group_name` /
   `experimental_group_name`, sample lists beside them) and render
@@ -61,6 +78,14 @@ line.
     poly(A)/TSD fingerprints exist only for L1-mediated retrotransposons
     (Alu/L1/SVA); LTR/DNA transpose by other mechanisms and were never
     annotated for them — including them paints meaningless bars.
+  - **Validate marker-panel symbols against the dataset's actual
+    annotation before authoring the list** (probe `raw.var_names` of the
+    source h5ad, including `GENE.N`-style suffixed entries): symbols
+    drift across species and filtered gene sets (in one macaque
+    annotation LIN28B exists while LIN28A/SOX2 do not), and in
+    row-per-marker dotplots a missing gene gets an EMPTY ROW instead of
+    being dropped — ship only symbols the annotation carries, and report
+    the dropped candidates.
 - **Value-label consistency (2026-11 user complaint).** A log-scale bar
   chart must label EVERY bar with its count, and zero-count slots get an
   explicit gray "0" marker at the axis floor — a figure where ONLY zeros
@@ -127,6 +152,29 @@ line.
   setting its ticks/labels, or every category label reads against the
   wrong row group (and vision QA will flag the swap even when the data
   are correct).
+- **Reviewer-legibility fonts are PARAMETERIZED, never hardcoded per text
+  call.** One base-size CLI flag (e.g. `-z/--font-size`, default ~15 at
+  300 dpi) scales a role-ratio table (ticks/labels 1.00, legend 0.87, axis
+  + colorbar labels 1.13, long axis titles 1.20, annotations 1.00;
+  canonical: ReplicationStress `FONT_ROLES` + `scaled_fonts`). Scattered
+  per-call `fontsize=` constants drift apart across refactors and cannot
+  be tuned per deliverable (user: fonts too small 对审核眼睛不太好, sizes
+  must be adjustable parameters). A label SHRUNK to squeeze into its slot
+  (strip labels at 7pt) is a defect — rotate it 45° and size it with the
+  rest. Colorbar tick labels are part of the contract (matplotlib leaves
+  them at its ~10pt default otherwise).
+- **No panel title when the axis label already says what the panel
+  shows.** In stacked panels the title collides with the neighboring
+  panel's axis label; the y-axis label carries the semantics, the title
+  is redundant decoration.
+- **Sibling figures align to the established figure family.** When a new
+  dataset gets the same figure kind as an existing deliverable, reuse the
+  family's column order, group labels and colors (e.g. fibroblast
+  baseline leftmost) instead of the data's source order — the order is a
+  CONFIG parameter (explicit label list, strict set-equality against the
+  present columns, also driving cross-species block order and marker
+  assignment), not a code reorder; if the family convention is unclear,
+  state the assumed order in the report instead of inventing one.
 - When the user calls a figure unreadable, the defect is almost always the
   REPRESENTATION — mixed granularity, a percent axis hiding a category,
   fake-100% data — not missing annotation. Fix the encoding itself;
@@ -140,7 +188,10 @@ line.
   before writing new measured-layout code.
 - Verify a delivered figure by reading panel values back (vision_analyze)
   and cross-checking the arithmetic against the source table (panel totals
-  must equal the subset's TSV sum).
+  must equal the subset's TSV sum). For TEXT-COLLISION QA vision is usable
+  only on horizontal text: crop the suspect band and rotate it 90° before
+  asking for transcription + overlap, because vision hallucinates strings
+  when reading rotated axis labels and will report phantom overlaps.
 
 ## API drift guards
 

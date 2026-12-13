@@ -79,3 +79,51 @@ hermes config set auxiliary.vision.model <model_name>
 ### "Reset permissions" / auto-approving everything
 See `references/security-privacy.md` — wipe the "Always allow" stores, don't touch yolo mode.
 
+### Composer paste: the chat input "won't paste" (but the terminal pastes fine)
+The composer post-processes every paste. At/over 5 lines or 2000 chars it
+collapses: the full text is written to `$HERMES_HOME/pastes/paste_N_HHMMSS.txt`
+and the composer gets a `[Pasted text #N: X lines → path]` placeholder
+instead of the text. The placeholder is expanded back into the prompt at
+submit, so nothing is lost — but it reads as a failed paste, and since the
+shell inserts the same content inline, it looks like a Hermes bug.
+
+Diagnosis, in order:
+1. If the paste works at the shell prompt in the same terminal, the
+   terminal/clipboard layer is fine (that shortcut is consumed by the local
+   terminal emulator and never reaches the app; over SSH it stops at the
+   client). Skip clipboard debugging and look at the composer layer.
+2. `ls -lt $HERMES_HOME/pastes/` — a file matching the attempt time proves
+   the paste arrived and was collapsed; its content is the paste verbatim.
+3. No file and nothing inserts → reproduce against a live TUI (below).
+   Content that appears only after the NEXT keystroke = the bracketed-paste
+   end mark (`ESC[201~`) was dropped in transit (SSH glitch, tmux); the CLI
+   buffers input and flushes it as one paste later — late, not lost.
+
+Knobs — top-level keys in `config.yaml`, read at CLI startup (new session
+required); `0` disables each check:
+```yaml
+paste_collapse_threshold: 5           # line threshold
+paste_collapse_char_threshold: 2000   # character threshold
+paste_collapse_threshold_fallback: 5  # same, for terminals without bracketed paste
+```
+Raise (e.g. 30 / 8000) rather than disabling: a multi-hundred-KB paste
+inline stalls the composer render.
+
+Live repro for composer input questions:
+1. `terminal(command="hermes", pty=true, background=true)` — a fresh TUI in
+   its own pty session.
+2. `process_manage(action="write")` raw bracketed-paste bytes
+   (`\u001b[200~<text>\u001b[201~`); type plain characters for comparison.
+3. `process_manage(action="poll")`: an app-issued marker such as
+   `[Pasted text #` in the rolled output proves the paste handler ran (tty
+   echo cannot produce it); short text on the `❯` composer line proves
+   insertion.
+4. Never submit; `process_manage(action="kill")`, then delete test files you
+   created in `$HERMES_HOME/pastes/` so they don't pollute the user's paste
+   history.
+
+### Session occupancy, liveness, and resume
+- `hermes --resume <id>` on a session another live process holds is refused — per-session exclusivity (at most one live owner per stored session) is enforced unconditionally, no take-over switch exists: "This chat is open in another Hermes window/terminal. Use it there, or start a new chat here." The holder must exit first.
+- To find who owns a session and whether it is still alive, read `~/.hermes/runtime/active_sessions.json`: entries carry session_id, pid, surface (cli/gateway/…), started_at. Live owner = entry whose pid is alive (dead entries are pruned at the next acquire). Do not infer ownership from `ps` or terminal (pts) inspection — a gateway-held session shows the gateway's pid, and several long-running TUIs may have nothing to do with the session asked about.
+- To watch a session's progress without entering it, use the `session_search` scroll shape (session_id + around_message_id): the tail's message timestamps show whether it is still writing (a fresh message within the last minute = alive and mid-task); `messages_after: 0` means the transcript end has been reached.
+

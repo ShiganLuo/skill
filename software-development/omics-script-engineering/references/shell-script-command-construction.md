@@ -11,7 +11,7 @@ There are TWO distinct command-construction patterns depending on the layer:
 The `.smk` `run:` block MUST follow `modules/modules.md` spec: construct `cmd = [...]` list, write `" ".join(cmd)` into a timestamped `.sh` script, execute via `shell(f"bash {script} >> {log_path} 2>&1")`. This is non-negotiable - the user explicitly corrected this: "snakefile还是要用shell记录完整调用命令,遵循module.md规范".
 
 Key elements:
-- `open(log_path, "w").close()` - clear old log
+- `open(log_path, "a").close()` - log init (append keeps history)
 - `setup_logger(...)` from common.smk
 - `current_time` timestamp for script filename
 - `cmd = [...]` list construction
@@ -105,7 +105,7 @@ When the `run:` block calls a standalone helper script, every tunable tool param
 Ad-hoc verification script should check:
 
 ### .smk layer (modules.md compliance)
-1. `open(log_path, "w").close()` present
+1. `open(log_path, "a").close()` present
 2. `setup_logger(...)` called
 3. `current_time` timestamp used for script filename
 4. `cmd = [...]` list construction

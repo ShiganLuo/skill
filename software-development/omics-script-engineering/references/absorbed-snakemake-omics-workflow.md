@@ -128,7 +128,7 @@ rule <tool>_<action>:
     run:
         log_path = str(log)
         try:
-            open(log_path, "w").close()
+            open(log_path, "a").close()
             logger = setup_logger(logger_name="<tool>_<action>", log_file=log_path)
             current_time = time.strftime("%Y%m%d_%H%M%S", time.localtime())
             logger.info(f"Start <tool> <action> for sample {wildcards.sample_id} at {current_time}")
@@ -153,7 +153,7 @@ rule <tool>_<action>:
 Key points:
 - `log_path = str(log)` — NOT `log[0]` or `str(log[0])`
 - `include: "../common/common.smk"` imports `setup_logger`, `time`, `os`, `ROOT_DIR`
-- `open(log_path, "w").close()` clears stale log before starting
+- `open(log_path, "a").close()` appends; rerun/ retry history is kept
 - `cmd` list builds parameters, conditional args via `if`
 - `shell(f"bash {script} >> {log_path} 2>&1")` — append stdout+stderr to log
 - `try/except/finally` — always log completion in finally block

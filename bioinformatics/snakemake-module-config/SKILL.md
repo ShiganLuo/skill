@@ -119,6 +119,54 @@ To add a new config parameter:
 3. Add to module config dict in `subworkflow/<workflow>.smk`
 4. Read in module/sub-module `.smk` via `config.get()`
 5. Pass as param to Python script in the rule
+6. Declare it in BOTH schemas: `modules/<module>/<module>.schema.json` and
+   `config/<workflow>.schema.json`
+7. Document it in the module README parameter table and config example
+
+A parameter change is not done until ALL of these surfaces agree. Enumerate
+the knob surface first: grep the module `.smk` for every `config.get`, list
+the keys, and diff that list against module json / project config / both
+schemas / README — in BOTH directions (missing knob AND dead knob). A knob
+the smk never reads is a dead knob: remove it everywhere, including README
+text that explains it. A knob only in the smk is an invisible knob: add it
+everywhere. Do all surfaces in one change; never wait for the user to ask
+"did you update X?". After each `patch` call, re-read the edited lines —
+fuzzy patching can report success at a different anchor and leave the
+target line unchanged.
+
+### Knobs must be visible with an explicit neutral default
+A tunable parameter must EXIST in the module json with a value that expresses
+everyday behavior — never encode "default = no restriction" by deleting or
+omitting the key. A key like `"modes": []` (empty = consume everything the
+upstream produced) is visible and editable in place; a missing key is
+invisible and the user cannot find the control. Parameter semantics pattern
+for consumption knobs: explicit value RESTRICTS (take only these categories),
+absent/empty CONSUMES ALL upstream products — and discovery should derive
+category names from the upstream tree (new upstream categories flow through
+automatically) rather than hard-coding a whitelist.
+
+### Illegal values are rejected by the schema enum, never the snakefile
+Value-domain violations (an illegal mode, an unknown category) are enforced
+by the `enum` declaration in BOTH schemas; the .smk must not contain
+rejection logic — it only reads config. Two consequences: (1) drop the
+illegal value from the enum, and the validator's error message names the
+legal values; (2) when the upstream tree contains products of a category
+that is illegal for this module, set the module's default to the LEGAL
+universe (not the raw empty "consume all") so the no-config path can never
+schedule those products from disk. The upstream producer's own enum keeps
+the value if other consumers legitimately use it.
+
+### Path-segment tokens must strip quote characters
+Snakemake consumes a leading single quote in wildcard values (reproducible
+with a one-rule test: target `out/'x'_y.txt` lands as `out/x'_y.txt`), so
+declared outputs and on-disk files diverge and the rule dies with
+MissingOutputException whose expected and actual filenames differ by one
+character. Any user-derived string that becomes a path segment (gene-set
+names, annotation labels) must have `'` and `"` stripped in the token
+mapper, and EVERY copy of that mapper (engines, smk, name resolvers that
+compare tokens to names) must change in lockstep. Diagnostic: a
+MissingOutput with a one-char filename difference is quote mangling, not a
+missing write.
 
 ## Finding Config References
 
@@ -304,6 +352,24 @@ create two execution paths (snakemake-wrapped vs standalone), hardcode SIF
 paths, and lose dependency resolution. Using snakemake's native target/force
 mechanisms is strongly preferred.
 
+### Module gating: node.py decides, the subworkflow enforces
+An optional module's hard input conditions (a label list, a gene BED, a
+required reference) are judged in ONE place: the `run<Workflow>()` output
+registration in node.py. Unmet → warn and do not register the module's
+outputs (modules.md's "outputs decide flow"). That judgment alone does not
+stop execution: `run.py --forcerun <rule>` names the rule directly,
+bypassing the outfiles manifest, so the rule runs with empty inputs and
+writes empty/garbage outputs. Make the judgment authoritative by gating the
+`use rule ... from <module>` lines in the subworkflow with the SAME
+predicate (conditional `use rule` belongs to the subworkflow; module .smk
+stays unconditional per modules.md) — explicit targeting then fails with
+MissingRuleException under the explanatory warning. Keep the predicate
+identical in node.py and the subworkflow; the warning must name the config
+key the user has to set.
+
+Full integration checklist for wiring an existing module into a workflow:
+`references/module-integration.md`.
+
 ### Pitfall: --snakemake-args REMAINDER vs positional targets
 
 `--snakemake-args` uses `argparse.REMAINDER`, consuming ALL subsequent args.
@@ -319,9 +385,46 @@ See `references/execution-architecture.md` for full details on
 build_snakemake_cmd(), bind path auto-collection, sif() resolution,
 DAG/target semantics, and the complete run.py CLI reference.
 
+## temp() policy (temp 原则)
+
+Authoritative spec lives in `modules/modules.md` (temp 中间产物规范) — read it
+before marking anything temp. Summary:
+
+- Only "本次跑完后大概率不会再用到" intermediate files get `temp()`. Deliverables,
+  QC evidence (Markdup-metrics, trimming/bowtie2 reports), reports, indexes, clean
+  fastq are never wrapped — they are fixed per-module constants outside the
+  field's scope. A module's intermediate list is exhaustive: all controlled or
+  no field at all, never "half deleted, half kept".
+- The knob is `Params.<module-instance>.keep_intermediates` (bool) in the user
+  config — one field per module *usage* (e.g. STAR_TEtranscripts / STAR_featureCounts
+  / STAR_fusion / STAR_SNP each get their own). Subworkflows translate it into the
+  module config dict as `Params.<mod>.keep_intermediates`.
+- **Default true (keep) is the safety fallback** — workflows that don't pass the
+  field keep everything; deliverables can never be deleted by omission. Templates
+  opt in with `false` for space savings (e.g. config/RNAseq.json).
+- `maybe_temp(path, mod_key)` lives in `modules/common/common.smk` (shared); modules
+  wrap their intermediate outputs with it. Modules without intermediates
+  (qc_summary, sexcheck, report...) have no field.
+- Mixing temp and non-temp outputs in one rule output block is legal (verified:
+  temp files are deleted after all consumers finish, non-temp kept).
+- temp covers declared outputs only; tool side outputs (STAR Log.out /
+  Chimeric.out.*) are unmanaged. temp'd files cascade recomputation on later
+  `--forcerun` single-step reruns — accepted cost.
+
+Verification checklist when rolling temp() into a workflow:
+- grep every `run<Workflow>()` outfiles registration in node.py for the exact
+  file names being temp'd (none may appear)
+- check qc_summary: its un-anchored stage dirs are scanned best-effort (parser
+  reads e.g. `Markdup-metrics.txt`, trimming reports with NO declared rule
+  input) — anything scanned must stay
+- run `python run.py --test dag -w <wf>` plus every workflow sharing a touched
+  module; compare against pre-edit baselines (see omics-workflow-test pitfalls
+  for known pre-existing failures)
+
 ## Reference Files
 
 - `workflow/Omics/run.py` - Main entry point, all `run<Workflow>()` functions
 - `workflow/Omics/subworkflow/*.smk` - Subworkflow definitions
 - `workflow/Omics/modules/*/` - Module implementations
 - `references/schema-format.md` - Custom schema format (NOT JSON Schema) for `config/*.schema.json`
+- `references/module-integration.md` - Wiring an existing module into a workflow: subworkflow block, node.py registration, config/schema/README sync, condition gating, reference-asset fields, verification

@@ -46,8 +46,9 @@ rule <tool>_run:
         sif("<tool>.yaml", "<tool>_run")
     run:
         log_path = str(log)
-        open(log_path, "w").close()
+        open(log_path, "a").close()
         rule_logger = setup_logger("<tool>_run", log_file=log_path)
+        start_ts = time.time()
         try:
             current_time = time.strftime("%Y%m%d_%H%M%S", time.localtime())
             rule_logger.info(f"Start <tool> for {wildcards.<axis>} at {current_time}")
@@ -71,14 +72,17 @@ rule <tool>_run:
                 f.write(f"export NUMBA_NUM_THREADS={threads}\n")
                 f.write(f"export VECLIB_MAXIMUM_THREADS={threads}\n")
                 f.write(" ".join(shlex.quote(str(x)) for x in cmd) + "\n")
-                f.write('echo "<tool> completed successfully"\n')
             rule_logger.info("Executing: " + " ".join(cmd))
             shutil.copyfile(script, plain_script)
             shell(f"bash {plain_script} >> {log_path} 2>&1")
-            rule_logger.info(f"<tool> completed for {wildcards.<axis>}")
         except Exception as e:
             rule_logger.error(f"Error during <tool> for {wildcards.<axis>}: {e}\n")
             raise RuntimeError(f"Error during <tool> for {wildcards.<axis>}: {e}, check the log file {log_path} for details.\n")
+        finally:
+            elapsed = time.time() - start_ts
+            rule_logger.info(f"<tool> finished for {wildcards.<axis>} at "
+                             f"{time.strftime('%Y%m%d_%H%M%S', time.localtime())} "
+                             f"(elapsed {elapsed:.1f}s)")
 
 
 rule <tool>_result:

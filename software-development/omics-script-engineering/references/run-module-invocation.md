@@ -265,10 +265,45 @@ run_module maps:
 - Dotted `--key.value` overrides and `--snakemake-args` pass through unchanged (same unknown-args loop as run.py).
 - `--module` is optional when `--snakefile` is given: infer the module name from the path component right after `modules/` (`modules/gatk/polygenomes/gatk_prepare.smk` → `gatk`). Fail with `--module or --snakefile is required` when both are absent.
 - **Missing `threads`/`mem_mb` declarations produce NO snakemake warnings** — undeclared mem is treated as 0 and silently exempt from the `--resources mem_mb` budget (can oversubscribe RAM with zero noise), and undeclared threads default to 1. If a budget guard is wanted, scan the target rules' smk bodies for `threads:`/`mem_mb` before the run and emit the warning yourself.
+- **Direct `snakemake` invocation: put bare target paths BEFORE `--configfile`/`--resources`** — both are nargs='*' options and swallow following positionals as extra values (`--resources mem_mb=8000 /path/fig.png` → resources-parse ValueError; `--configfile cfg.json /path/fig.png` → FileNotFoundError opening the target AS a configfile). Targets-first or `--`-terminate; the failure surfaces as a confusing argparse/config traceback, not "unknown target".
 - The runner needs a python with BOTH pandas and snakemake, and snakemake on PATH (`export PATH=<env>/bin:$PATH`); the smk env (`smk`) has both. `--sdm` alone (action=store_const) needs no value; schema-validated modules with runtime-str fields (e.g. `genome.fasta` typed null) need `--no-schema-validate` when overriding those fields via dotted args.
 - `--sdm apptainer` + SIF backend requires the Database env dir present (`/data/pub/<USER>/Database` on this server); run_module auto-probes SERVER_DATABASE_DIR for `env/`, so no manual env injection needed when Database exists.
 - Long runs (multi-hour STAR) inside `run_module` rules: launch via a background terminal session with notify, never foreground — the 600s foreground cap kills the wrapper mid-DAG.
-- Log-path templates are defined per module smk and differ between variants even in the same outdir (star: monolithic → `<logdir>/star/star_index.log`, no genome level, no wildcards; polygenomes → `<logdir_index>/star/{genome}/star_index.log`). Mixing variants in one outdir produces two log trees — check which smk a run actually used before comparing paths.
+- Log-path templates are defined per module smk and differ between variants even in the same outdir (star: monolithic → `<logdir>/star/star_index.log`, no genome level, no wildcards; polygenomes → `<logdir_index>/star/{genome}/star_index.log`). Mixing variants in one outdir produces two log trees — check which smk  a run actually used before comparing paths.
+- **One standalone run = one log instance: `<logdir>/<Module>/<rule>.log`
+  has no run/genome suffix**, so two runs of the same module against one
+  dataset (e.g. one per genome) overwrite each other's rule logs even when
+  the outdirs differ. Give every run its own logdir (per-genome or
+  per-instance subdir) from the start; receipts survive (`log/cmd/` names
+  carry timestamps) but the rule log does not.
+- **A cross-sample module consumes ONE matrix per run: dual-genome cohorts
+  run the module once per genome**, with genome-matched inputs (species
+  signature / gene-name map / reference), per-genome outdir AND logdir —
+  there is no cross-species mode to fall back on, and a shared config with
+  mixed-genome paths silently fits the wrong species.
+
+## Module test-mode probing (`--test dag|shell`)
+
+- The runner itself needs the smk interpreter on PATH AND as the python
+  (`PATH=<smk env>/bin:$PATH <smk env>/bin/python run_module.py ...`), and
+  the module's global area must parse under `ast` (it expands `include:`
+  lines and strips rules before parsing; a "module globals not evaluable"
+  warning means output-pattern generation silently degraded).
+- A bare `--test dag -m <mod>` on a module with a NON-sample axis
+  (tissue/case) and an empty axis list reports "No output patterns
+  generated". Probe with a concrete `--target <outdir>/<axis>/<file>`
+  (binds the axis wildcard) or `--rules`; per-sample-axis modules need
+  `--samples`.
+- For POSITIVE wiring evidence (outputs expand, run block builds the
+  command), probe with a scratch config whose input-path keys carry
+  `path/to/...` template values: the input function returns them,
+  snakemake raises MissingInputException, and the runner's placeholder
+  creator is what a clean pass looks like. An input function that RAISES
+  on empty config keys (`_require`) stops the DAG — a contract PASS but
+  no positive evidence; fill the probe config to go further. A `--test
+  shell` probe with real existing input files exercises the full run
+  block (receipt dual-write, SCRIPT_ONLY touches) — read the generated
+  plain receipt to verify the emitted command flag-by-flag.
 
 ## User-clarified semantics (governs future changes)
 

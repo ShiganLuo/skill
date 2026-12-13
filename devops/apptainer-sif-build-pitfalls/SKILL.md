@@ -82,6 +82,18 @@ for dual-channel) but works every time.
 Host `~/.condarc` may set `solver: libmamba` which leaks into the container.
 Always explicitly set `conda config --set solver classic` in `%post` to override.
 
+## CN mirror 404 kills %post (use --no-mirror)
+
+EnvUtil routes channel downloads through CN mirrors (tuna etc.). A mirror with a
+stale/incomplete conda-forge sync 404s on specific packages (seen:
+`libgcc-16.2.0-ha9f2e26_8.conda` — tuna 404 while upstream conda.anaconda.org
+200), and the build dies in %post with `libmamba Transfer finalized, status:
+404` → `apptainer build` exit 255. Diagnosis: `curl -sI` the failing URL against
+the mirror AND upstream — if upstream is 200, the mirror is the problem, not the
+spec. Fix: rerun with `EnvUtil.py apptainer all ... --no-mirror` (direct
+upstream channels). Also run long builds under `systemd-run --user` so a
+multi-GB conda solve/build escapes the hermes-worker 4GB memcg cap.
+
 ## Silent build failures (CRITICAL)
 
 `apptainer build --fakeroot` can return exit code 0 even when `%post` fails.
@@ -103,6 +115,29 @@ apptainer exec <sif> bash -c 'conda env list; which scTE; samtools --version | h
 ## SIF is read-only at runtime
 
 Cannot patch files inside a SIF with `apptainer exec` — all fixes must be baked into the `%post` section during build. If you discover a missing patch after build, you must rebuild.
+
+## Heredoc terminator must be at column 0
+
+In `%post`, a heredoc closing delimiter (`ENDOFSCRIPT`) indented with spaces is
+NOT recognized — the shell feeds it to bash as a command: `ENDOFSCRIPT: command
+not found`, build exits 127. Put the terminator at column 0, or skip the heredoc
+entirely for simple `%post` bodies that need no `set -euo pipefail`.
+
+## Baking files (fonts) into an existing SIF
+
+SIF is read-only at runtime, but you can layer files onto it without rebuilding
+the conda env: `Bootstrap: localimage` + `%files` + minimal `%post`, then
+`apptainer build --fakeroot new.sif addendum.def`. Preserve the base image's
+`%runscript` (`exec "$@"` for EnvUtil images) in the new def. Verify with
+`apptainer exec --no-home` (worst case: no host font/home access); matplotlib
+findfont must resolve the baked names (e.g. fonts at /usr/local/share/fonts/).
+Stale shared `~/.cache/matplotlib` (home is bind-mounted by default) can list
+host font paths invisible inside the container — prefer fonts baked into the
+image and set `MPLCONFIGDIR` when running `--no-home`. Host env vars also
+leak into `apptainer exec` — run container python with `--cleanenv` (re-add
+what is needed via `--env`) or `env -u PYTHONPATH`: a host PYTHONPATH
+shadows the container's site-packages with version-mismatched binary
+extensions that fail at import.
 
 ## find path precision in %post
 

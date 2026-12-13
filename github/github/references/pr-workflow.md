@@ -88,6 +88,14 @@ Longer explanation if needed. Wrap at 72 characters.
 
 Types: `feat`, `fix`, `refactor`, `docs`, `test`, `ci`, `chore`, `perf`
 
+**Shared-tree staging rule:** never `git add -A` / `git add .` on a working
+tree that concurrent sessions or the user also edit. Run `git status` first,
+stage ONLY the paths you own (explicit list), and eyeball each staged diff
+belongs to you — foreign edits arrive mid-session, including deletions and
+cosmetic whitespace changes. When asked to push "your changes", leave
+foreign dirty entries uncommitted and report them for the user to decide
+(restore vs keep); never silently commit or restore someone else's edit.
+
 ## 3. Pushing and Creating a PR
 
 ### Push the Branch (same either way)
@@ -257,7 +265,7 @@ When asked to auto-fix CI, follow this loop:
 1. Check CI status → identify failures
 2. Read failure logs → understand the error
 3. Use `read_file` + `patch`/`write_file` → fix the code
-4. `git add . && git commit -m "fix: ..." && git push`
+4. `git add <fixed files> && git commit -m "fix: ..." && git push`
 5. Wait for CI → re-check status
 6. Repeat if still failing (up to 3 attempts, then ask the user)
 

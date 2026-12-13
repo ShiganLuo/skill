@@ -206,10 +206,11 @@ git add -A && git commit -m "feat: complete [feature name] implementation"
 - Start implementation without a plan
 - Skip reviews (spec compliance OR code quality)
 - Proceed with unfixed critical/important issues
-- Dispatch multiple implementation subagents for tasks that touch the same files
-- Make subagent read the plan file (provide full text in context instead)
+- Dispatch multiple implementation subagents for tasks that touch the same files — "touch" includes EXECUTE: a child replaying a pipeline must not run while another child edits that pipeline's .smk/config, or the runner parses a half-written file, fails, and silently works around it from a mirror that then diverges. Serialize such pairs (code edit first, replay second), or give the runner its own frozen copy
+- Make subagents read the plan file (provide full text in context instead — but for long mechanical specs containing code blocks, write the spec to a scratch file and dispatch its PATH: the goal text rejects unexpanded template braces like `{outdir}` inside code snippets, so exact code cannot ride in the goal; fullwidth ｛｝ in the spec file plus a "convert to ASCII braces" instruction works)
 - Skip scene-setting context (subagent needs to understand where the task fits)
 - Ignore subagent questions (answer before letting them proceed)
+- Let a subagent mutate shared environment state (pip/conda installs into the shared interpreter, edits to global config) to finish a task — installs silently change every later run's behavior; require a scratch stub or venv, or have the child report the gap
 - Accept "close enough" on spec compliance
 - Skip review loops (reviewer found issues → implementer fixes → review again)
 - Let implementer self-review replace actual review (both are needed)
@@ -251,6 +252,10 @@ git add -A && git commit -m "feat: complete [feature name] implementation"
 **Cost trade-off:**
 - More subagent invocations (implementer + 2 reviewers per task)
 - But catches issues early (cheaper than debugging compounded problems later)
+
+**Machine-checkable acceptance (byte-identical outputs, golden-cmp refactors):**
+- The check IS the spec-compliance review — have each implementer run the full verify recipe and return a structured result (fixture dir, stability baseline, cmp verdict). Don't spend a reviewer child re-proving a cmp.
+- The controller still audits diffs for code-motion purity and runs compliance scans (imports, comments, function sizes); a child's self-report is not the review. Verify generated artifacts directly — grep the claimed values in the output files, because typos in a child's summary masquerade as data bugs — and re-read every file the child touched before staging: a patch in a live repo can drop neighboring lines inside its edit window. Recipe: code-conventions `references/byte-identical-refactor-verification.md`.
 
 ## Integration with Other Skills
 

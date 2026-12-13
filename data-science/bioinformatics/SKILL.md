@@ -888,3 +888,57 @@ for i_sv, sv in enumerate(pivot.index):
 - **Store ALL pairs including ns** — so every comparison gets a bracket annotation, not just significant ones.
 - **Draw bracket as SINGLE POLYLINE** — never 3 separate `ax.plot()` calls. Three separate lines cause line-cap overlap at junction points, creating visible protrusions. One `ax.plot()` with 4 x-points and 4 y-points draws the entire 宝盖头 cleanly.
 - **`bracket_lw` default 0.8** — thicker lines (1.2+) look heavy. 0.8 is clean and publication-ready.
+
+### Figure Legibility Rules (result figures)
+
+- **Log axis + zero-count bins**: never plot zero bins in a line series —
+  matplotlib draws the connector to the axis floor, a fake near-vertical
+  line that reads as data and occludes point labels. Skip the bin, start
+  the line at the first non-zero point, annotate "0" alone in that bin.
+- **In-plot region-band labels** (axvspan zones): place with
+  `transform=ax.transAxes`, `va="top"` at y≈0.955; stack into two lines
+  when the band is narrow. Data-coordinate text placed high overflows the
+  top frame; a single-line label centered in a narrow band crosses the
+  left frame.
+- **Legend vs tall bars on log axes**: "empty corner" guesses fail when
+  bars reach the top — put the legend outside above the axes
+  (`loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=3, frameon=False`,
+  `subplots_adjust(top≈0.88)`).
+- **Unequal-width bins on x**: use categorical positions with interval-only
+  tick labels ("-2000~-1000"); draw a point like TSS as a labeled dashed
+  boundary line between the two categories that meet there — mixing range
+  labels with point labels at unequal spacing confuses readers.
+- **Crossing/converging line series**: drop per-point numeric labels
+  entirely (values live in the TSV) — offset nudging never fully resolves
+  marker/label collisions.
+- **Reproducibility**: archive generating scripts under
+  `<results>/scripts/` with a numbered run order in the README; scratch
+  copies die with the session and the user expects reproducible scripts
+  next to the results.
+
+---
+
+## Section J: SV Event × Genomic Region Annotation & Enrichment
+
+Cross-annotate variant/insertion event tables against genomic feature regions
+(promoters, telomere/centromere classes) and test enrichment against the
+region's genome-bp-fraction background.
+
+**Key rules:**
+- Enrichment baseline = region's genome bp fraction; report observed/expected
+  fold + z. Fold ≈ 1 means the region is just background.
+- A regional enrichment claim for one event type needs the opposite event type
+  as callability control — if DELs show the same gradient, it is a general
+  SV-density/callability effect, not insertion-specific.
+- Check per-region genotype concordance (shared fraction across samples vs
+  genome-wide, also per event-length bin) before interpreting hard-region
+  counts (alphaSat, segmental dups); depressed concordance = calling noise.
+- Never assume merged-VCF column order maps to group labels (youth/aged);
+  verify via `zgrep -m1 '^#CHROM'` on each per-sample VCF header.
+- Cross-sample merged quant matrices built by exact-coordinate match can be
+  near-empty artifacts (shifted peak sets share almost no rows); check
+  per-column NA fraction before any cross-sample use.
+
+See `references/sv-region-annotation-enrichment.md` for the full procedure
+(promoter from GTF TSS, telocen beds, distance-to-chromosome-end profile,
+Enrichr gene-list GO with API field-map quirks).

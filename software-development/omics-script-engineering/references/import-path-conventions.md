@@ -96,14 +96,6 @@ work because Python automatically adds the script's own directory to
 `sys.path[0]`. The sys.path change for `src.common.util.*` only adds the Omics
 root — it does not remove the script directory.
 
-## Git submodule: src/common/ml
-
-`src/common/ml` is a git submodule pointing to `github.com:<GH_USER>/ML.git`.
-When modifying files under it:
-1. Commit and push within the submodule first
-2. Then commit the updated submodule reference in the parent (Omics) repo
-3. Push the parent repo
-
 ## How scripts are invoked
 
 Snakemake `.smk` rules invoke scripts via:
@@ -129,6 +121,57 @@ cmd = ["python", params.script, "-arg", value, ...]
   `from src.common.util.CmdUtil import _run_cmd`.
 - **Duplicate imports**: `ftp_download.py` had `from common.util.LogUtil import
   setup_logger` twice. Always deduplicate when refactoring imports.
-- **Forgetting the submodule**: Changes under `src/common/ml/` must be pushed to
-  the ML repo separately before the parent Omics repo can reference the new
-  commit.
+- **Forgetting the nested repos**: Changes under `src/common/ml/` or
+  `src/common/statistics_plot/` must be pushed to their own remote before
+  the parent Omics repo can reference the new commit.
+- **A sys.path target that does not exist is a packaging bug, not a directory
+  to create.** When an import bootstrap points at a missing tree (e.g. a
+  `src/common/plot/Python` that was never committed), fix the IMPORT: copy the
+  needed module from wherever it lives in-repo (e.g. `src/common/
+  statistics_plot/Python/venn.py`) into the importing script's own directory
+  and import it locally — this is the module bin self-containment rule applied
+  to a stray dependency. Never `mkdir` the missing tree to satisfy the old
+  path (user: 「不是让你创建缺失目录」), and never pip-install a package the
+  repo already vendors (user: 「不需要venn包」) — a duplicate copy in
+  site-packages then drifts from the repo one.「复制到同目录,改变导入方式」
+  is the expected fix shape: copy beside the importer, rewrite the import.
+
+## Nested git repos: src/common/ml, src/common/statistics_plot
+
+`src/common/ml` points to `github.com:<GH_USER>/ML.git` and
+`src/common/statistics_plot` to `github.com:<GH_USER>/statistics_plot.git`.
+When modifying files under either:
+1. Commit and push within the nested repo first
+2. Then commit the updated repo reference in the parent (Omics) repo
+3. Push the parent repo
+
+Parent `git status` shows only `m <path>` for their dirty content — the
+working-tree changes themselves are invisible at the parent level.
+
+## Editor auto-import rewrites to `workflow.Omics.*` — reject and revert
+
+- VSCode opens `/data/16T/luosg` as workspace root (luosg.code-workspace),
+  so Pylance resolves every module as `workflow.Omics.<path>`. Its
+  "update import" quick fix rewrites bare/relative imports — including
+  `except ImportError:` fallbacks that MUST stay bare (they resolve via
+  `sys.path[0]` = the script's own dir when run directly) — to
+  `from workflow.Omics....`, breaking Snakemake-invoked scripts. A bulk
+  quick-fix pass sweeps the whole repo plus nested repos in minutes.
+- Never accept or commit `workflow.Omics.*` imports. After any editor
+  session, detect with `git diff | grep 'workflow\.Omics'`, and run the
+  same grep inside `src/common/ml` and `src/common/statistics_plot`.
+- Revert surgically, never wholesale: classify each diff block
+  (difflib opcodes over `git show HEAD:<file>` vs worktree) as
+  import-rewrite / whitespace-trim / real change; rebuild each file as
+  HEAD content + real-change blocks only; `git checkout` a whole file ONLY
+  when every block is import-rewrite/whitespace; then `py_compile` every
+  touched `.py` and re-grep for residuals.
+- Attribution when asked which tool did it: cluster modified-file mtimes
+  (a ~1-file/sec burst = one bulk pass); VSCode Local History
+  (`~/.vscode-server/data/User/History/*/entries.json`) proves the saves
+  went through the editor; extension-host logs
+  (`~/.vscode-server/data/logs/<session>/exthost*/`) rule AI assistants
+  in or out (e.g. an unauthenticated Copilot cannot edit).
+- Prevention: set `python.analysis.extraPaths` to the Omics root in the
+  workspace settings so Pylance resolves `src.common.*`, and/or disable
+  auto-fix on save.

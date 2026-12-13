@@ -36,7 +36,14 @@ Trigger: parsing tool outputs, pandas/numpy work, rewriting hot paths.
   serializes threads and is SLOWER than sequential — use processes);
   stream/chunk multi-GB inputs (generators, `chunksize=`); streaming
   beats vectorizing when they conflict; parallel output deterministic
-  (sort after merge), thread count from `--threads`.
+  (sort after merge), thread count from `--threads`. In iterative
+  solvers (EM/refits) over dense slices of a big sparse matrix,
+  materialize the dense working set ONCE per outer round and index batch
+  VIEWS inside the iteration loop — sparse→dense conversion per batch per
+  iteration dominates runtime (tens of minutes → minutes on a 30k-cell
+  run). Under a memory cap, make the working matrix float32 end to end
+  (keep accumulators/weights float64) and free it between rounds: the
+  peak is what the kernel OOM-kills on, not the steady state.
 
 - **Hot-path rewrites need an equivalence proof**: when replacing a slow or
   allocation-heavy computation with a faster one, run both implementations
@@ -132,3 +139,32 @@ Trigger: parsing tool outputs, pandas/numpy work, rewriting hot paths.
   structural impossibilities (strand symbols or bare coordinates as
   names) before trusting the counts; a bucket distribution is not
   evidence of a correct parse.
+
+- numpy/scipy shape traps in vectorized estimators: (1)
+  `np.asarray(sparse_product)` yields a 0-d OBJECT array (numpy wraps the
+  sparse matrix instead of converting) — call `.toarray()` before
+  `np.asarray`; (2) a 1-D index array minus a column vector silently
+  broadcasts to (n, n) and the failure surfaces far from the cause (or the
+  inflated array computes without error) — keep per-row profile
+  denominators column-shaped end to end (`arr[idx][:, None] -
+  depth[:, None]`); (3) never name a script after a stdlib module
+  (`inspect.py`): the script's own directory shadows the stdlib and
+  imports die with circular-import-looking errors inside third-party
+  packages; (4) NEVER scatter rows into a big sparse matrix via
+  boolean-row SETITEM (`X[mask] = X_fit`) — scipy's set path
+  (`_zero_many` → `csr_sample_offsets`) converts offsets through int32
+  and raises `ValueError: could not convert integer scalar` once the
+  matrix exceeds 2**31 elements. Small fixtures cannot reproduce it (a
+  big-SHAPE/tiny-nnz matrix does NOT trigger it either), so the fix is
+  eliminating the setitem: assemble rows by segment-wise
+  `sparse.vstack` of corrected row blocks interleaved with untouched
+  original rows, and verify row semantics (guarded rows byte-unchanged,
+  corrected rows match) on a big-shape fixture.
+
+- Gene-set/marker resources live in gene-SYMBOL space while count
+  matrices arrive in versioned-Ensembl ID space; a silent zero-overlap
+  (or a tiny accidental one) is worse than a crash. Accept an id→name
+  mapping input, match case-insensitively, and aggregate counts (and
+  lengths) to name space by SUMMING before normalization — summing after
+  TPM/CPM distorts rates — then fail naming the mapping remedy when
+  almost no set member survives the match.

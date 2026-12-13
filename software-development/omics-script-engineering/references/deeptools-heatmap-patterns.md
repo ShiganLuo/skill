@@ -104,7 +104,7 @@ All .sh scripts must start with:
 #!/bin/bash
 set -euo pipefail
 ```
-Without `set -euo pipefail`, the "completed successfully" echo runs even on failure, misleading the user.
+Without `set -euo pipefail`, a mid-script failure does not stop the script and bash can still exit 0, so `shell()` never raises and the failure is masked.
 
 ## computeMatrix.samples Filtering
 

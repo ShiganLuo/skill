@@ -18,6 +18,11 @@ The user rejects AI-flavored writing and says so bluntly ("纯AI写法，修改�
 back into drafts. Run this checklist BEFORE delivering any prose, note, answer,
 or report in Chinese.
 
+## 语言：默认中文
+
+用户面向输出默认用中文——报告、问题/修改说明、解释、笔记都用中文交付；只有
+用户用英文交流时才跟随英文。
+
 ## Rejected patterns (AI腔 — do not ship)
 
 - **自造口诀/框架小标题**: coined mini-frameworks like "三笔账""两个坑""三层
@@ -55,6 +60,12 @@ or report in Chinese.
   measures alone were corrected as missing the point ("兜底我指的是具体的
   算法", 2026-11). Engineering floors (hard thresholds, manual checks) get one
   closing line, not the substance.
+- **术语解释给操作化定义**: asked what a term in their analysis docs means
+  ("XX 是什么意思"), answer with how it is computed (definition + threshold +
+  data source) plus one concrete example from the data (a row, a coordinate, a
+  number) and what it can / cannot support — abstract paraphrase of the doc
+  text gets "能不能具体一点". The evidence-status tier of the thing being
+  explained (候选 vs 已确认) goes in the same answer.
 - **模型要落名**: a technical proposal is not done until every trainable piece
   has a named model — a task→model annotation table (首选模型 + 降级/升级路径 +
   输入→输出 + 数据条件/校准). "具体要用什么模型去训练呢，需要在文档标注"

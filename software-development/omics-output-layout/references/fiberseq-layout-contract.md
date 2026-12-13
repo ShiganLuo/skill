@@ -13,10 +13,10 @@ table.
 | raw HiFi BAM links | `common/1_raw_data/<s>/` | symlinks to data dirs |
 | ft prepare BAM | `common/2_fiberseq_bam/<s>/` | predict-m6a/add-nuc/fire |
 | aligned sorted BAM | `common/3_align_bam/<s>/<s>.fiberseq.fire.sorted.bam` | the ONLY sorted BAM; call-peaks reads it in place |
-| element BEDs (m6a/nuc/msp/cpg .bed.gz, fire_peaks.bed, fdr table, qc) | `common/4_elements/<s>/` | authoritative element dir = analysis-family indir (renamed from 4_raw_results) |
+| element BEDs (m6a/nuc/msp/cpg .bed.gz, fire_peaks.bed, fdr table, qc, fibers.bed, fibers.shuffled.bed) | `common/4_elements/<s>/` | authoritative element dir = analysis-family indir (renamed from 4_raw_results); fibers.bed + fibers.shuffled.bed are ft_call_peaks fdr-null artifacts written straight to the declared outputs (placeholder comment lines outside fdr mode / empty-BAM guard), registered in node.py |
 | fire.bed.gz | `common/4_elements/<s>/<s>.fire.bed.gz` | bgzip+tabix; producing rule runs in the samtools env (bgzip/tabix absent from the fiberseq env) |
-| phased + hap BAMs and hap element BEDs | `common/5_phased_bam/<s>/` | hiphase outdir; ft_split_hap/ft_extract_hap write here |
-| coverage bigWigs | `common/6_coverage_bw/<s>/` | deeptools |
+| phased + hap BAMs and hap element BEDs | `common/5_phased_bam/<s>/` | hiphase outdir; ft_split_hap/ft_extract_hap write here; `<s>.phased.vcf.gz` + `.tbi` are declared hiphase outputs and node.py-registered alongside `<s>.phased.bam` (hiphase writes the tbi itself) |
+| coverage bigWigs | `common/6_coverage_bw/<s>/` | deeptools; `<s>.coverage.bw` is node.py-registered (feeds trackDb/regionplot) |
 | analysis deliverables | `fiberseq_analysis/<module>/<sample\|contrast>/` | modules: annotate motif footprint nucpos quant(+matrix) track coactuation haplotype censat diff mods — NO `fiberseq_` prefix on subdirs |
 | variation / eccdna / function / ldsc / genome | top level | never consolidated under fiberseq_analysis |
 | command receipts | outdir `<rule>_<sample>.sh` (no timestamp, overwritten each run) + timestamped history in the FLAT pool `<OUTDIR_ROOT>/log/cmd/` | dual-write per modules.md; `OUTDIR_ROOT` (uppercase) + `RECEIPT_DIR` constants live in common.smk, every subworkflow passes `"OUTDIR_ROOT": outdir`; receipt paths NEVER derive from a module's `logdir` (it varies as log/, log/sample/, log/group/ by caller) and NEVER use per-key subdirs — this exact design was user-specified after several rejected alternatives; treat as fixed |

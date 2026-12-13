@@ -19,6 +19,17 @@ metadata:
 
 Removing a feature cleanly across Spring Boot + Vue apps + database. Removing is harder than adding: every leftover reference is a broken build or a dead link, and the coupling points are invisible until compile/build time.
 
+## User preference: an abandoned variant is FULLY removed
+
+When the user writes off a variant or mode ("it's abandoned", "X is not
+needed, take its code out too"), remove its interfaces AND the code that
+generates its artifacts, and replace old result artifacts in place — never
+archive them into keep/trial dirs. The only preserved record is the deletion
+manifest (see `never-overwrite-user-files`). Scope mirrors step 1's
+triangulation: generator code + CLI/knob + every config/schema/doc surface +
+delivered artifacts; grep for the artifact filename AND the drawing/generator
+function name, not just the feature keyword.
+
 ## Workflow
 
 1. **Triangulate touchpoints before touching anything**

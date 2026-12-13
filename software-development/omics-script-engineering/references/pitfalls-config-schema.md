@@ -50,6 +50,14 @@ Trigger: changing any module config shape, schema edits, config keys.
   load, add the check to `_validate_node` in the same change. List-valued
   fields are checked per ITEM, not as a whole.
 
+- Inserting a config key with a textual patch can leave a DUPLICATE
+  same-name key when an older entry survives nearby — JSON parses
+  last-wins silently, so the stale entry overrides the new one and the
+  config lies about its own value. After any key-insert patch, grep the
+  key's occurrence count in the file and parse with an
+  `object_pairs_hook` duplicate detector (plain `json.load` will not
+  tell you), then print the parsed value of the touched key.
+
 - A module's parameter form lives in TWO places: the module template
   `modules/<m>/<m>.json` and the already-materialized workflow config
   `config/<Workflow>.json` (`Params.<m>` section). The materialized config
@@ -59,3 +67,52 @@ Trigger: changing any module config shape, schema edits, config keys.
   then `python -m json.tool` both. The SIF env map follows the same
   two-place rule (see the sif() entry-255 pitfall above for the combined
   case).
+
+- The FULL knob surface of a module is FIVE layers: module json defaults,
+  project/workflow config, the module's OWN schema, the top-level workflow
+  schema, and the module README (parameter table + config example). A knob
+  change that touches four of five is NOT done — the missed layer is found
+  by the user asking "did you update X?", which counts as a failure. Audit
+  bidirectionally: grep the module .smk for every `config.get` to enumerate
+  the knob surface, then diff against all five layers in BOTH directions —
+  a key the smk reads but no layer declares is an INVISIBLE knob (add it),
+  a key declared but never read is a DEAD knob (remove it from all layers
+  including README prose that documents it).
+
+- A tunable parameter must be VISIBLE in the module json with an explicit
+  neutral default value — never encode "default = no restriction" by
+  deleting or omitting the key. `"modes": []` (empty list = consume
+  everything upstream produced) is findable and editable in place; a
+  missing key is invisible and the user cannot locate the control. The
+  consumption-knob semantic: explicit value RESTRICTS, absent/empty CONSUMES
+  ALL upstream products, and discovery derives categories from the upstream
+  tree so new upstream categories flow through without a code change.
+
+- Never pin a project-specific value as a module template default: the
+  template `modules/<m>/<m>.json` merges into EVERY project's generated
+  raw.json, so a leftover default (e.g. `species: "macaque"` from the
+  macaque project) silently poisons other-species runs at the layer nobody
+  audits. Species-class knobs derive from `genome.default` (resolve_genome
+  alias) at generation time — fill when absent, RAISE on an explicit
+  mismatch, never silently replace (the stale value must surface). Pair
+  with a SYMBOL case-convention warning on custom GMT inputs (all-caps =
+  human/macaque, Title-case = mouse); go-kegg.r hard-matches GMT members
+  verbatim so a cross-species GMT enriches nothing. Model:
+  `pseudobulk_go.go_kegg.species` + `_fill_pseudobulk_go_species` in node.py.
+
+- `*logdir*` keys are part of the test-fixture contract: the harness
+  absolutizes only keys PRESENT in the materialized config, so a
+  logdir-family key the template+schema omit falls back to the .smk's
+  relative default (`config.get("logdir_combine", "log")`) and snakemake —
+  whose harness subprocess runs with cwd = the repo root — drops logs into
+  the repository. Declare every logdir-family key the .smk reads in BOTH
+  the module json template and its schema (template value = the .smk's own
+  literal default, kept relative so the absolutizer anchors it under
+  outdir). Never use `""` as the placeholder: `get(key, default)` defaults
+  only on ABSENT keys, so `""` is present and `os.path.join(outdir, "")`
+  plus a trailing literal re-roots the path at `/`. Derived fallbacks
+  (`config.get("logdir_combine", logdir)` off the already-absolute `logdir`)
+  are safe as-is — do NOT add keys to them, a filled literal would override
+  the correct derived path. Harness hardening on the same contract:
+  run_module.py fills schema-declared logdir-family keys absolute when
+  absent/blank.

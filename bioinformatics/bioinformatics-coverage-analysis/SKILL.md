@@ -141,6 +141,16 @@ Always filter `is_supplementary` alongside `is_secondary` for coverage counting.
 Raw coverage curves are dominated by high-expression genes. Normalize per-gene
 by max to compare distribution shapes across samples.
 
+### P6: Interval measured with a different alignment filter than the one that defined it
+
+Zero-gate and tier tests flip silently: secondary/supplementary alignments of
+multi-mapping reads leak sparse coverage (0.0x where true depth is 0) into
+intervals a primary-only scan recorded as zero-coverage, turning `depth == 0`
+tests false. To lock a prior artifact's filter口径, re-derive its table under
+each candidate filter (primary-only vs all records) and keep the filter that
+reproduces it exactly (rows AND coordinates); run every downstream
+measurement with that same filter.
+
 ## Performance
 
 | Approach | Speed | Notes |

@@ -1,7 +1,7 @@
 ---
 name: snakemake-run-triage
 description: Use when a Snakemake run failed; find the true root cause.
-version: 1.7.0
+version: 1.8.0
 author: Hermes Agent
 license: MIT
 metadata:
@@ -259,6 +259,13 @@ rule-log archaeology.
   requirement without buffering. Declare `resources: mem_mb=` on the rule.
   Before reporting one rule fixed, grep the module's sibling scripts for
   the same loader: they read the same files and fail next.
+- A dry-run over checkpoint-driven targets lists only the sentinels and the
+  checkpoints their input functions reach before an unresolved
+  checkpoints.get() call — not the module's real job list. The full DAG
+  expands only after the checkpoints run (the run log shows 'Updating
+  checkpoint dependencies'), and the dry run grows once the index outputs
+  exist on disk. A short dry-run job list is not a wiring defect; judge
+  wiring from the post-checkpoint expansion of a real (or script-only) run.
 - A rule-level `resources: mem_mb=` is INERT on its own — it is only a
   label until the snakemake invocation carries a global budget
   (`--resources mem_mb=<machine total>`); without it two huge-mem jobs run
@@ -344,6 +351,7 @@ rule-log archaeology.
   stderr lines from task"). Grep the rule log for `ERROR`/`error code`
   instead of reading linearly, and expect 2-3 retries of the same sub-task
   first — the opening WARNING and the closing ERROR are the same bug.
+- A skip branch that `ln -s`es an input that is itself a temp output leaves a DANGGLING output symlink the moment snakemake deletes the temp. Blast surface is any size-based resources expression (`max(2*input.size_mb, ...)`) that stats it at SCHEDULING time, before the run block starts: `InputFunctionException ... seems to be a broken symlink`, rule log 0 bytes, `message: None`, deterministic across all retries — and the traceback lands ONLY in the orchestrator's captured stdout log (run.py --log), not the `.snakemake` run log. Fix at the producer: hard link (`ln -f src dst || cp --remove-destination src dst`; survives temp deletion at zero copy cost, downstream must only READ) or copy — never symlink another rule's temp. When one artifact of a skip receipt already needed copy-instead-of-link, sweep its SIBLINGS in the same receipt: the earlier fix may have patched only the artifact that had already exploded (a `.bai`) while the twin (the `.bam`) kept the bug under a comment asserting "target is not temp" — temp status is config-dependent (keep_intermediates), so no such comment is durable. Extending lifetime by declaring the temp as INPUT of consumers only protects the declared consumers; output self-containment is the durable fix. Replay the joined receipt commands in a sandbox before handing back: fresh hardlink surviving `rm` of the source (stat + read it — the exact op the resources expression does), stale dangling symlink at the destination being replaced (`ln -f`), and same-inode re-run idempotence.
 - A rule log error that is a PYTHON exception from the run block itself
   (`Error during <rule> execution: 'Wildcards' object has no attribute
   '<key>'`, TypeError, NameError — the wrapper's `except` caught and
@@ -409,6 +417,25 @@ rule-log archaeology.
   `Missing files after N seconds ... (parent dir contents: ...)` listing
   that exposes the twin sits in the ORCHESTRATOR's captured stdout log,
   not the `.snakemake` run log — grep both.
+- Snakemake MANGLES wildcard values that contain quote characters: a
+  leading single quote is eaten ('x'_y parses back as x'_y), so the declared
+  outputs (built from the target string) and the files the run block writes
+  (built from wildcards) diverge and the job dies MissingOutputException with
+  "parent dir not present" while a ONE-CHARACTER-different name sits in the
+  parent listing. Fingerprint: expected vs on-disk names differ only in a
+  quote. Rule: never let derived name tokens carry `'` or `"` — sanitize at
+  the token generator (every copy of the tokenizer; they multiply), with the
+  resolver's comparison form updated identically so token↔name round trips
+  stay exact. When wildcard semantics are in doubt, a ONE-RULE snakemake
+  repro (output pattern + a run block printing `wildcards.s`) settles it in
+  one minute instead of theorizing over error listings.
+- When the user rejects a stale-artifact explanation ("I deleted the tree"),
+  re-check the premise against the filesystem (file mtimes across the WHOLE
+  tree, not one file) AND the generator's output CONTENT: a code bug that
+  writes wrong content reproduces on a perfectly fresh tree, so "fresh
+  artifacts" never exonerates the generator. Lead with content evidence
+  (e.g. an artifact whose internal counts contradict its own source table),
+  not with the artifact's age.
 - The job that errored first in the run log is scheduling order, not
   causality — other jobs' inputs may be equally broken and just never
   started. Batch-check siblings (step 5) before claiming scope.
@@ -436,10 +463,43 @@ rule-log archaeology.
 - A rule log whose ONLY content is the wrapper's
   `apptainer exec ... returned non-zero exit status 255` — no `set -x`
   trace, no tool output — means the container never STARTED (unresolvable
-  image path), not that the tool failed. Reproduce the apptainer command
+  image path or a nonexistent `--bind` source), not that the tool failed. Reproduce the apptainer command
   verbatim to surface `could not open image`, and check the sif path the
   rule actually resolved (stem-based fallbacks can point at a directory
-  that does not exist) before reading anything into the exit code.
+  that does not exist) before reading anything into the exit code. The
+  concrete resolution chain in config-driven harnesses: an explicit
+  `env.<Module>` mapping in the workflow config TEMPLATE wins; with no
+  mapping the fallback path is usually nonexistent. A module newly wired
+  into a workflow must register its image in EVERY config template whose
+  workflow runs it — registering it only in the template that was tested
+  leaves the sibling workflows dying at container start, and dry-run never
+  notices (no containers on dry-run). Fix the TEMPLATE, regenerate the
+  materialized config (raw.json keeps the stale mapping until the launcher
+  rewrites it), then verify with a scoped single-rule run (`snakemake -s
+  <wf>.smk --configfile <raw.json> <one output>` with the run's own --sdm /
+  --singularity-args) — it completes the failed job in place, so the user's
+  rerun just continues the DAG. When
+  EVERY containerized job of a manual relaunch dies this way within seconds
+  while non-container jobs survive, verify each `--bind` source exists
+  (`mkdir -p` the stale one) before image archaeology — a replayed command's
+  recorded tmpdir bind is the usual cause.
+- Rule log ends in the wrapper's own success echo yet the job dies
+  `message: None` on EVERY attempt: check the declared outputs for a
+  SYMLINK whose target is gone (`readlink` + `ls` on each output) before
+  any retry-semantics archaeology — a skip branch that `ln -s`s an input
+  which is a TEMP output of an upstream rule (e.g. a STAR `.bai` no rule
+  declares as input, so snakemake deletes it the moment its producer
+  finishes) yields a dangling symlink; snakemake's post-run check follows
+  symlinks and raises MissingOutputException ("missing locally, parent dir
+  contents:" lists the very name that dangles — that listing is the
+  fingerprint). Deterministic across all --restart-times retries: the
+  success echo just proves the script ran, not that outputs are valid.
+  Fix: declare the temp file as INPUT of the consuming rule (keeps it
+  alive until the job runs) AND copy it into the output instead of
+  symlinking (the temp dies once this consumer finishes, so a symlink
+  would dangle for the NEXT consumer). One `ls`/`readlink` settles this
+  class; do not spend repros on snakemake retry/cleanup internals unless
+  the fix depends on them.
 - Snakemake aborts the DAG build at the FIRST failing input function, so
   the other missing config keys stay invisible and a fix-one/rerun loop
   surfaces them one dry-run at a time. Enumerate them first: grep the
@@ -460,6 +520,23 @@ rule-log archaeology.
   rule's flags against --help/--helphelp run INSIDE the rule's container;
   CLI flag names drift across major tool versions and stale names often
   survive in config keys (e.g. -train_FDR vs -trainFDR).
+- GATK wraps TWO CLI parsers with incompatible temp-dir spellings: Picard-
+  style tools (AddOrReplaceReadGroups, MarkDuplicates, CreateSequenceDictionary,
+  BedToIntervalList, CollectHsMetrics) accept only `--TMP_DIR`, GATK-native
+  tools (Mutect2, HaplotypeCaller, SplitNCigarReads, VariantFiltration,
+  BaseRecalibrator, GenomicsDBImport/GenotypeGVCFs) accept `--tmp-dir`.
+  Wrong spelling fails instantly with `<flag> is not a recognized option`.
+  When one module has plain + polygenomes twin copies, fix BOTH: the tmp-
+  namespacing change landed with `--TMP_DIR` in one twin and `--tmp-dir` in
+  the other, so the broken twin only dies when its chain first runs.
+- Agent-side background execution is memory-capped: `terminal(background=true)`
+  jobs run in a `hermes-worker-*.scope` cgroup (~4 GB observed) and a big
+  java (-Xmx30g, e.g. MarkDuplicates) is cgroup-OOM-killed mid-run; the rule
+  log shows `died with <Signals.SIGTERM: 15>` and only journalctl names the
+  scope (`oom_memcg=...hermes-worker-...scope, task=java`). Not a pipeline
+  bug and NOT reproducible in the user's own `nohup` run. Verify heavy jobs
+  outside that scope: `systemd-run --user --unit=<name> --collect -p
+  MemoryMax=64G /bin/bash -c '<snakemake ...>'` from a foreground call.
 - A downstream tool aborting on no-decoys / no-matches / discrimination-
   impossible is usually a cascade from a structurally EMPTY upstream
   output (zero hits, file exists). Count records in the intermediate and
@@ -500,6 +577,15 @@ rule-log archaeology.
   token to argparse and die with `invalid choice: 'code,input,...'` — the
   `=` form does not rescue them; list the values SPACE-separated
   (`--rerun-triggers code input mtime params software-env`).
+- Replaying the `Command:` line recorded in a run log is LOSSY: the log
+  space-joins argv, so a single token that CONTAINS a space (e.g.
+  `--singularity-args '--bind ...'` — argparse accepts a value token with a
+  space in it as a value, not an option) comes back as two tokens and the
+  replay dies `expected one argument`. Rebuild such values as ONE shell
+  word before eval; and re-verify every `--bind` source still exists — the
+  recorded command pins the ORIGINAL launch's tmpdir (also baked into the
+  materialized config's tool `tmp-dir` keys), which /tmp cleanup may have
+  removed since.
 - Switching `--rerun-triggers mtime` to provenance triggers (`input`,
   `code`, `params`, `software-env`) to shrink a rerun list backfires: those
   triggers require metadata for every job, so missing-metadata jobs and
@@ -546,7 +632,15 @@ rule-log archaeology.
 - A target must match the rule's output STRING: a relative target against
   an absolute `output:` pattern raises MissingRuleException for a rule that
   exists in `--list-rules`. Changing into the output directory does not
-  help — pass the same (usually absolute) path the rule declares.
+  help — pass the same (usually absolute) path the rule declares. A bare
+  WILDCARDED rule name as a positional target dies `Target rules may not
+  contain wildcards` before the DAG builds; `--target-jobs` cannot replace
+  it (bare name crashes `parse_target_jobs_cli_args`, `rule:` fails
+  "Given wildcards ... do not match output file"). The generic translation
+  for "run all jobs of this rule": a forced dry-run probe
+  (`--until R --forcerun R`, single rule — multi-rule until sets deadlock
+  on #823) enumerates the rule's jobs and their `wildcards:` lines, which
+  become `rule:wildcard=value` `--target-jobs ... --force` specs.
 - Editing a rule (its `output:`, `params:`, or just the run-block commands)
   does NOT rerun its existing outputs under `--rerun-triggers mtime`:
   Snakemake answers "Nothing to be done" (or silently skips the rule) and
@@ -603,7 +697,11 @@ rule-log archaeology.
   job, not a finished orphan.
   Check `ps` for a live snakemake/run.py before relaunching; once it
   exits, the SAME command is the correct rerun (finished outputs skip,
-  failed jobs retry).
+  failed jobs retry). A KILLED run (SIGTERM/SIGKILL of the main snakemake)
+  can leave stale `.snakemake/locks/` entries (`0.input.lock`/
+  `0.output.lock`); every later run then dies at `LockException` before
+  scheduling anything. After confirming no live snakemake, clear the lock
+  dir before relaunching.
 - Snakemake rejects functions in `output:` (`Only input files can be
   specified as functions` — functions are input-only). Express conditional
   outputs as dict expansion: `**({"mztab": path} if config.get("expdesign", "") else {})`.
@@ -694,9 +792,17 @@ rule-log archaeology.
   invocation, edits made only to the materialized JSON are silently
   reverted by the next run — land the fix in the TEMPLATE and any
   generator auto-fill as well. Check the template for stale
-  foreign-project defaults (species/assembly/genome from another
-  organism) whenever the run config shows values the user never set:
-  every regeneration re-injects them.
+  Check the template for stale foreign-project defaults (species/assembly/
+  genome from another organism, a column_order/exclude list naming ANOTHER
+  dataset's groups — usually cosmetic since engines ignore unknown names,
+  but it silently disables the intended ordering) whenever the run config
+  shows values the user never set: every regeneration re-injects them.
+- A commit that renames a consumed file to match the producer's real naming
+  fixes MissingInputException but not the COLUMN contract: the file the
+  producer actually emits may be an earlier pipeline stage than the one the
+  consumer reads for (uncalled vs called CNVkit `.cns` — log2 only vs
+  integer `cn`). After any input-rename fix, diff the found file's header
+  against every column the consumer reads before rerunning.
 - A standalone probe where you hand-type the corrected tool command
   validates the FLAGS, not the code that builds them. After wiring new
   flags into a script or rule, replay once through the CODE path (the
@@ -798,6 +904,19 @@ rule-log archaeology.
 - Custom-genome annotation in variant pipelines (VEP `--gtf` mode vs the
   cache route, RepeatMasker Dfam partition gaps, contig-name assumptions
   in prep/plotting scripts): `references/genomics-custom-genome-triage.md`.
+- Before reporting a refactor "done", deliver three things: (1) a goal
+  acceptance checklist translated from the user's goal sentence (NOT from
+  what you built) including a SURFACE SWEEP — grep every retired
+  identifier/concept repo-wide and audit every user-visible surface
+  (config templates, schemas/constraints, CLI help, docs) for the old
+  shape; (2) evidence each item is checked; (3) the file list you
+  added/changed/deleted. Green tests cover only what you thought of;
+  retired-concept sweeps catch what the goal meant. "design 替代所有
+  实验设计" meant no comparisons field in any template or schema — tests
+  passing on the derivation did not make the deliverable complete. Also
+  do a "what does the repo look like after me" pass: dead scaffolding,
+  comment-language convention of the target directory, leftover
+  transition artifacts. Do not wait for the user's grep to find these.
 - When the user asks what an error MEANS, answer the meaning only and
   STOP — no fixes, reruns, or adjacent-layer investigations until they
   ask. When they ask why a mechanism is DESIGNED a certain way, answer

@@ -31,7 +31,7 @@ rule mimseq_run:
     run:
         try:
             log_path = str(log)
-            open(log_path, "w").close()
+            open(log_path, "a").close()
             current_time = time.strftime("%Y%m%d_%H%M%S", time.localtime())
             mimseq_outdir = f"{outdir}/mimseq"
             script_path = os.path.join(outdir, f"mimseq_run_{current_time}.sh")

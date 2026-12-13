@@ -89,6 +89,15 @@ p >= 0.05 → "ns"
 - **Violin plot KDE collapse**: `ax.violinplot()` can produce collapsed/truncated KDE when data has few points or narrow range. Use `sns.violinplot()` instead with `cut=0` (don't extend beyond data range) and `bw_adjust=0.8` (smoother KDE). Seaborn uses 0-based x positions, so all annotations must match (bracket coords, scatter positions, text positions).
 - **Annotation consistency across chart types**: ALL chart types (boxplot, violin, bar) must display the same statistical info: p-value, effect size, and test name. Missing annotations in some charts is a bug. Always add `effect_text` and `test_text` to every chart.
 - **Text positioning with axes transform**: Use `transform=ax.transAxes` with normalized coordinates (0-1) for metadata text to avoid overlap with data-space elements. Convention: effect_text at `(0.98, 0.98)` (top-right), test_text at `(0.02, 0.02)` (bottom-left). This prevents text from being hidden behind data points or error bars.
+- **Mann-Whitney AUC direction**: `scipy.stats.mannwhitneyu(a, b).statistic`
+  is U for `a`, so `U/(n_a·n_b)` estimates P(a > b) — NOT P(b > a). When
+  reporting "AUC = P(second group > first)", flip it (`1 - U/(n_a·n_b)`);
+  a mislabeled direction inverts the verdict printed on the figure.
+- **Cells are not replicates**: per-cell tests where each group is one
+  animal/sample (or cell-split pseudo-replicates) are pseudoreplication —
+  the p-value scales with cell count, not biology. Report effect size
+  (AUC/rank-biserial) and medians as the readout, label per-cell p as
+  descriptive, and state n animals per group on the panel.
 
 ## Dependencies
 

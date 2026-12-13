@@ -21,6 +21,13 @@ silently destroying the original content.
 
 ## Tool Selection Matrix
 
+- Round-tripping a file through the tools inside `execute_code`:
+  `read_file` returns line-number-prefixed text in `content` and clean text in
+  `text`. Feeding `content` back to `write_file` is refused (the prefixes are
+  display text) — always pass `result["text"]` to `write_file` when rewriting
+  a file you just read. Programmatic text transforms belong in `execute_code`
+  with a py_compile/lint verification after the write.
+
 | Situation | Tool | Why |
 |-----------|------|-----|
 | Modify existing file (any type) | `patch` | Preserves unchanged content, only modifies matched sections |
@@ -92,6 +99,12 @@ rewrites of mapper files since they're often rewritten entirely.
 `patch` preferred. `write_file` acceptable for small schema files.
 
 ## Batch Modification Safety
+
+JSON config batch edits (round-trip byte-stability check, string-aware
+brace-scoped textual insertion, indent = key column, HEAD whitespace scan,
+sibling-block clobber) have their own protocol — follow the batch-editing
+pitfalls in `snakemake-config-modification` before scripting any multi-file
+JSON edit.
 
 ### WRONG: execute_code + write_file
 ```python
@@ -180,6 +193,38 @@ ERROR: Expected identifier but found "{"
 - The old_string wasn't found exactly — re-read the file to get current content
 - The file was modified externally — re-read and retry
 - The match is ambiguous — add more context to old_string
+
+### Pitfall: a unique match can still land in the WRONG function
+Sibling helpers often share identical guard/return bodies (e.g. two input
+functions with the same `if not x: raise … return {...}` tail), so
+`count == 1` proves uniqueness, not location — the edit applies to whichever
+copy matched, silently wiring the change into the wrong code path. Anchor
+old_string to something only the intended function owns (its `def` line, its
+distinctive output variable), and after the edit confirm the new text sits
+inside the intended `def` (locate the patched string, then scan up to the
+nearest `def `). If it landed wrong, revert that hunk before re-patching —
+leftover extra dict keys or arguments in a sibling function break its
+contract too.
+
+### Pitfall: bulk block deletion swallows sandwiched helpers
+
+Deleting a rule/class/function with a regex bounded by the NEXT top-level
+header (`.*?(?=\nrule |\ndef )`) also deletes every helper defined between
+the target and that boundary — shared target/aggregation functions often
+live there, and the failure surfaces as an unrelated NameError at the next
+consumer (or, worse, no error at all). Cut from the target's header to ITS
+OWN last line: first enumerate the headers in the span
+(`grep -nE '^(def|rule|checkpoint|class) '`), keep any name referenced
+elsewhere, and after the edit grep every neighbor name to confirm its
+definition survives exactly once. Re-run the parse/test gate immediately —
+this class of damage is invisible to eyeballing the diff.
+
+Recovery without git (user forbids git, or the block predates the working
+tree): lost code is recoverable from session history — session_search
+(query='<symbol>', session_id=<session or worker that last read the file>,
+role_filter='tool') returns the read_file/write_file tool output that
+carried the full text; snapshotted worker transcripts carry it too.
+Reinsert verbatim, verify each def occurs exactly once, then re-run gates.
 
 ### When patch mangles special characters (regex backslashes, template literals)
 The `patch` tool sometimes corrupts backslash sequences in TypeScript/JavaScript — particularly regex patterns like `path.replace(/^\\/api/, '/api')` where `\\/` means "escaped forward slash." The patch tool may double the backslashes to `\\\\/` during string matching, producing invalid syntax.

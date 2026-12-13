@@ -31,7 +31,7 @@ Batch-converting legacy `shell:` rules to the unified `run:` block style. Each r
 
 6. **Redirect stdout correctly**
    - Original `shell:` uses `> {log} 2>&1` (overwrite)
-   - Standard `run:` template uses `>> {log_path} 2>&1` (append) — matches `open(log_path, "w").close()` that clears first
+   - Standard `run:` template uses `>> {log_path} 2>&1` (append) — paired with `open(log_path, "a").close()` (also append)
    - If original uses `> {output.report} 2>> {log}` (split stdout/stderr), preserve that pattern in the `run:` block
 
 ## Common pitfalls
@@ -103,7 +103,7 @@ The template shows `try/except/finally`, but `try/except` alone works when the `
 run:
     log_path = str(log)
     try:
-        open(log_path, "w").close()
+        open(log_path, "a").close()
         rule_logger = setup_logger("rule_name", log_file=log_path)
         current_time = time.strftime("%Y%m%d_%H%M%S", time.localtime())
         rule_logger.info(f"Start rule_name at {current_time}")
@@ -122,7 +122,7 @@ run:
 
 Key differences from `shell:` redirect semantics:
 - `> {log_path} 2>&1` — overwrite (original shell: style, clears on start)
-- `>> {log_path} 2>&1` — append (use with `open(log_path, "w").close()` pre-clear)
+- `>> {log_path} 2>&1` — append (pairs with `open(log_path, "a").close()`)
 
 Both work. Match the original shell block's intent. If the original used `> {log}`, use `>`. If it used `>> {log}`, use `>>`.
 
@@ -393,7 +393,7 @@ rule hisat2_index:
     run:
         log_path = str(log)
         try:
-            open(log_path, 'w').close()
+            open(log_path, 'a').close()
             logger = setup_logger(logger_name="hisat2_index", log_file=log_path)
             current_time = time.strftime("%Y%m%d_%H%M%S", time.localtime())
             logger.info(f"Start hisat2 index at {current_time}")

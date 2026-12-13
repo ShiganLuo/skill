@@ -145,6 +145,10 @@ Do NOT jump to "it was killed by OOM" without checking that the expected diagnos
 
 When a command/script fails in standalone execution, focus on the failure evidence (logs, exit codes, output files). Do NOT start by examining the pipeline/workflow/orchestration code that wraps it — if the unit test fails, the pipeline is irrelevant until the unit works. The user's framing ("单独执行会失败" / "standalone execution fails") is a hint to look at the command itself first.
 
+#### Open-ended investigation: checkpoint findings, let the user gate depth
+
+For open-ended root-cause / forensics work (who changed this, why is this state wrong, what happened), do not dig silently to a definitive conclusion before replying. At each evidence milestone, report findings-so-far plus the decision options they open (fix now / keep digging / narrow scope) and let the user decide depth. Failure modes this prevents: the investigation outruns what the user actually needed (often just a scope assessment), and the user interrupts repeatedly asking for progress before any answer lands — a dragged-out silent investigation reads as slowness even when the eventual conclusion is correct. A bounded checkpoint ("evidence so far: A/B/C ruled out, D is the remaining suspect — continue to certainty, or revert the damage now?") beats either extreme.
+
 #### Visual / external-rendering bugs: get the screenshot first, theorize second
 
 When the bug is "X doesn't display correctly in tool/browser/IDE/dashboard", the most common failure mode is **rotating through text-only hypotheses (auto-scale, viewLimits, file format, assembly mismatch, URL expiry…) without ever actually looking at the rendered output**. Each hypothesis is plausible on paper and unverifiable without seeing the pixels.
@@ -344,6 +348,8 @@ nc 127.0.0.1 4444
 ```
 
 ### Common Python Debugging Pitfalls
+
+1. **A script that "ignores Ctrl+C / kill -INT" usually inherited SIGINT as SIG_IGN.** Non-interactive shells start `&` background jobs with SIGINT ignored, and Python respects an inherited SIG_IGN by NOT installing its default KeyboardInterrupt handler — the process runs to completion and looks like a normal exit. Fix: install an explicit `signal.signal(signal.SIGINT, handler)` (raising `KeyboardInterrupt`) at startup so behaviour is launch-context-independent. When a process dies or exits silently, ALWAYS check the exit code (130/143 = killed by SIGINT/SIGTERM, 0 = ran to completion) — it distinguishes "interrupt was swallowed" from "interrupt handler printed nothing".
 
 1. **pdb under pytest-xdist silently does nothing.** Always use `-p no:xdist` or `-n 0`.
 2. **`breakpoint()` in CI / non-TTY contexts hangs the process.** Never commit it.

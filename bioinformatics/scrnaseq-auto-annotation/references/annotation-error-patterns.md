@@ -399,6 +399,36 @@ When auditing any auto-mode h5ad, work through these checks in order:
 
 ---
 
+## Label-dispute evidence (same cell type in distant islands)
+
+When one label's cells sit in two or more far-apart UMAP islands and the
+question is 拆分 / 改标签 / keep, gather three evidence layers BEFORE touching
+any label (scripted: `scripts/cluster_label_evidence.py <h5ad> --clusters ...
+--genes ...`):
+
+1. **Per-cluster marker stats from raw** (mean log1p + pct expressing), not
+   just the top-DEG list — top DEG can be a locus artifact or state genes
+   while the subtype program sits at rank 15-40.
+2. **kNN connectivity composition** (share of each cluster's connectivities
+   weight that stays internal, and where the rest goes): ~98-100% internal
+   means the graph itself treats the island as its own population (a real
+   sub-state); heavy cross-edges to the same-type sibling means the
+   separation is embedding-only.
+3. **sample_id composition**: one-sample dominance → batch artifact, not a
+   cell type.
+
+Decision rule: if the island's subtype markers support the current label and
+no other existing type fits better, KEEP the label — the same type in two
+islands with low marker overlap is a legitimate sub-state (SKILL.md
+"Cluster counting as structural check"), and figure aesthetics is not an
+annotation argument. Split into state-suffixed subtype names only after the
+user confirms the naming口径 (naming is a standing user decision point).
+Relabel only when marker evidence contradicts the label. Before blaming
+biology, rule out a locus multi-mapping artifact (SKILL.md "Locus
+multi-mapping artifact") — it produces graph-isolated islands too.
+
+---
+
 ## Recording Corrections: `cluster_annotations.json`
 
 When the audit identifies corrections, record them per dataset in

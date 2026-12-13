@@ -4,22 +4,26 @@
 
 When writing scanpy .smk rules, MUST follow the standard run: block template from modules.md.
 The old `scRNAseq-module-patterns.md` reference had a WRONG template that was missing:
-- `open(log_path, "w").close()` — log clearing
+- `open(log_path, "a").close()` — log init (append; rerun/ retry history kept)
 - `setup_logger()` — structured logging
 - `rule_logger.info()` — start/end markers
 - `logger.error()` + `raise e` — proper error handling
 
-## echo completion marker (MANDATORY)
+## finally completion marker (MANDATORY)
 
-Every shell script written by a run: block MUST end with an echo line confirming success.
-Since the script's stdout is redirected to the log (`>> {log_path} 2>&1`), the echo appears
-in the log file as a clear completion marker:
+Every run: block ends with a `finally` logging the finish time and elapsed
+duration, mirroring the `Start ... at {current_time}` line (modules.md §要点8).
+The receipt .sh carries NO echo line; `start_ts = time.time()` is taken before `try:`:
 
 ```python
-with open(script, "w") as f:
-    f.write("#!/bin/bash\n")
-    f.write(" ".join(cmd) + "\n")
-    f.write(f'echo "<tool> <action> for {wildcards.sample_id} at {current_time} completed successfully"\n')
+        start_ts = time.time()
+        try:
+            ...
+        finally:
+            elapsed = time.time() - start_ts
+            rule_logger.info(f"<tool> <action> for sample {wildcards.sample_id} finished at "
+                             f"{time.strftime('%Y%m%d_%H%M%S', time.localtime())} "
+                             f"(elapsed {elapsed:.1f}s)")
 ```
 
 ## NO conditional branches in module .smk (MANDATORY)

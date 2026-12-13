@@ -24,6 +24,7 @@ been validated against known datasets and handle edge cases better.
 | Telomere from assembly | **tidk** (scan contig ends) | regex on FASTA |
 | Telomere assembly contig scan | Custom `scan_assembly_telomere.py` (sliding window on contig ends) | tidk |
 | Telomere read-level density | Custom `read_density_telomere.py` (k-mer counting) | — |
+| Reference telomere annotation | Custom `reference_telomere_annot.py` (arm lengths + ITS blacklist + genome size) | — |
 | Centromere annotation | **RepeatMasker** (-species <taxon>) | k-mer density scan |
 | Centromere assembly | **hifiasm** (HiFi) or **verkko** (HiFi + ONT UL) | — |
 
@@ -299,6 +300,11 @@ Mouse telomere needed?
     - Detection count far below expected chromosome arm count (e.g., 14/40) → assembly doesn't span most telomeres
     - For mouse (telomeres 30-150kb), max detected telomere of ~5-6kb suggests assembly breaks within the telomeric array
 
+18. **read_density per-arm metric must be coverage-normalized** — `total_tel_bp / n_chrom_arms` is the SEQUENCED telomeric bp, inflated by the sequencing depth (~40x for typical WGS). Correct: `genomic_tel_bp = total_tel_bp / (total_all_bp / genome_size)`, then divide by arms. Without genome size the per-arm metric is meaningless (254 kb vs 6 kb on real data).
+19. **assembly_scan: the telomeric tract must TOUCH the contig end** — picking the longest cluster anywhere in the scan window counts internal ITS as telomeres. Filter clusters to those within ~100bp of the contig end. On real data this removed 11/37 phantom "ends".
+20. **Reference-guided anchoring separates real ends from ITS breaks** — align each contig-end subtelomeric flank (10-20kb) to the reference with minimap2 (asm5): flank mapping within ~2Mb of a reference chromosome end confirms a chromosome end AND assigns the arm (arm = chrN:5end/:3end); an internal hit flags an assembly break at an ITS (multiple contigs hitting the SAME internal locus is the signature). Requires a T2T-ish reference; per-arm comparison against reference telomere lengths shows which contigs spanned the full array (sample ~= ref) vs broke inside (sample << ref).
+21. **Reference per-arm telomere lengths need little machinery** — one genome-wide regex tract scan (clusters of (CCCTAA|TTAGGG), gap<30, >=100bp) classifies terminal (touching chromosome end within 500bp) vs interstitial tracts; on Mmul_T2T this yields exactly 44 terminal tracts (22 chr x 2 arms) + an ITS blacklist. Also emits genome size for pitfall 18.
+
 | Column | Meaning |
 |--------|---------|
 | `#chr` | Chromosome arm (e.g. chr9q) |
@@ -413,7 +419,21 @@ modules/telomere/
   bin/
     scan_assembly_telomere.py   # Approach A: assembly contig end scan
     read_density_telomere.py    # Approach B: read-level k-mer density
+    plot_combined.py            # multi-sample combined figure (design-aware)
 ```
+
+### Comparison design wiring (control-first plots)
+
+The length module takes a `comparisons` config key (flattened
+`{name: {control_group_name, experimental_group_name, control_samples,
+experimental_samples}}`); subworkflows flatten `sample_params.comparisons`
+into it (same convention as modules/sv, see docs/sample-params-split.md).
+`plot_combined.py --design '<json>'` orders samples **control-first**
+(对照组最左) and annotates group/role under the violin axis. node.py fills
+`sample_params.comparisons` from meta group pairs when sv OR telomere is
+enabled. Combined figures follow the house figure spec (no titles; log-scale
+axes for the heavily skewed per-read tel_bp_estimate; density-normalized
+histograms since sample read counts differ).
 
 ### Cross-module dependency (telomere → centromere assembly)
 

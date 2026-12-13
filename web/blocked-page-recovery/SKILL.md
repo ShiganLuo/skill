@@ -111,6 +111,26 @@ look for:
   you did recover)
 - A sitemap (`/sitemap.xml`) revealing canonical URLs that may not be gated
 
+### Publisher OA article endpoints (Elsevier / Cell Press)
+
+For open-access publisher articles whose HTML surface is JS-elided or
+Cloudflare-walled (curl returns a ~5 KB interstitial with HTTP 200; text
+extractors return the page with whole sections silently dropped as "..."):
+
+- The article **PDF endpoint** usually extracts fine through `web_extract`
+  when nothing else does: `https://www.cell.com/<journal>/pdf/<PII>.pdf`
+  with the dashed PII (e.g. `S2211-1247(23)00656-3`). Derive the PII from
+  Crossref `message.link` (an `api.elsevier.com/content/article/PII:...`
+  entry) or OpenAlex `best_oa_location.pdf_url`.
+- Figure panels are CDN-static and never walled:
+  `https://ars.els-cdn.com/content/image/1-s2.0-<PII>-gr<N>_lrg.jpg`
+  (`_lrg` = hi-res) — for reading values off published figures.
+- Validate the extraction contains the TARGET SECTION, not just a plausible
+  body: a "successful" extract missing the section you came for is a
+  partial, not a hit. The Elsevier text-mining API
+  (`api.elsevier.com/content/article/PII:...`) needs a key — unauthenticated
+  calls return 429 and are not a fallback.
+
 ## Fake successes — routes that LIE
 
 These return HTTP 200 with a plausible body that is NOT the page. The script

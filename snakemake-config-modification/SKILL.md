@@ -52,6 +52,25 @@ parameters, or stale CLI pass-throughs that silently do nothing or cause errors.
 
 Config values for modules typically live under `Params.<module_name>`, not at the top level. Check existing fields to see the pattern.
 
+## Step 4: Verify the Chain End-to-End (functional, not by reading)
+
+Reading the code proves the links exist; it does not prove the value flows.
+Before reporting:
+
+1. **Regression run**: invoke the FINAL consumer on real data with the
+   config-derived values and byte-compare its output against the pre-change
+   output. Unchanged values must give identical output.
+2. **Failure-mode run**: invoke the consumer once with the value ABSENT and
+   confirm the outcome is a loud degraded state (warning + unknown/empty),
+   never a silent wrong verdict. For decision tools (sex checks,
+   contamination, QC calls) a wrong default is worse than a missing one.
+3. **Hop-by-hop trace** for decision-critical values: grep each hop
+   (subworkflow config dict -> module smk `params:` -> CLI arg -> consumer
+   parameter) and confirm the field passes at every one; the consumer's
+   built-in name sniffing may not cover the assembly's naming AT ALL
+   (accession-named contigs match no chrX/X convention), so the wiring is
+   the only path to a correct verdict.
+
 ## Pitfalls
 
 - **Editing only the module template** - The module's `.json` is often just a schema template, not the runtime config. The actual config comes from `config/<workflow>.json`.
@@ -61,6 +80,9 @@ Config values for modules typically live under `Params.<module_name>`, not at th
 - **Debugging config propagation with Snakemake metadata** - When a param seems correct in config but doesn't reach STAR, check `.snakemake/metadata/` files. They contain the serialized params array that Snakemake actually uses. Search for the param value (e.g., `"1000000"` vs `"3000000"`) to verify what the subprocess receives.
 - **Redundant config fields** - Before adding a new config field, check if an existing field already controls the same behavior. Example: a `hard_clip_5p` field that overrides `clip5pNbases` inside the Python script is redundant -- the user should configure `clip5pNbases` directly. When you find such redundancy, remove the override field and let the canonical field control the behavior.
 - **Mixing parameter categories** - Index-building parameters (e.g., `genomeSAindexNbases`, `sjdbOverhang`) belong in a dedicated `Params.<module>.index` sub-key, NOT mixed into alignment parameters like `passes.pass1`. Semantic grouping by function (index vs alignment vs filtering) keeps config readable and prevents fields from being misplaced.
+- **Batch-editing config JSONs creates diff churn** - Before rewriting config JSONs programmatically, verify round-trip byte-stability (`json.dumps(d, indent=2, ensure_ascii=False) + "\n"` equals the original) for EVERY file. Configs with compact arrays (`"formats": ["png"]`) or manually wrapped lines do not round-trip; a full re-serialization churns unrelated lines and buries the real change. For those files, insert textually: string-aware brace matching to the target block, then append fields after the last non-whitespace char before its closing brace (keeps original formatting and comma style). Indent of inserted inner lines is the KEY's column (`key_pos - line_start`), never an offset computed inside the entry substring — wrong indent math produces 100-space lines that `json.loads` happily accepts (JSON is whitespace-insensitive), so pair every batch edit with a whitespace scan against HEAD. Trial ONE file and eyeball its git diff before running the batch; after the batch, verify as a gate: all touched files parse, every deleted diff line pairs with an added line that is itself plus a trailing comma, and added lines match a whitelist of new-field vocabulary only.
+- **Same key under sibling blocks gets clobbered by file-level rewrites** - `genome.references.<name>` entries repeat keys (`chrom_alias`, `sex_chroms`) across siblings in one file; a rewrite loop that decides per FILE ("file contains X, rewrite every matching block") silently overwrites the siblings with one entry's values. Scope every replacement to the one ENTRY block via brace-matching, and after edits assert per-entry key counts (e.g. one alias map keeps 22 NC_* keys while another keeps 23) — a plausible-looking dict with the wrong key set passes a bare parse check.
+- **Per-genome metadata hardcoded in the loader** - Genome-level metadata (sex chromosomes, chromosome alias maps) belongs in config values (`genome.references.<name>.*`) plus a field definition in the master schema (`config/schema.json` genome section) — never as `GENOME_*` fallback dicts in the loader/dispatcher (node.py). Code fallbacks silently diverge from config and outlive server moves; when a value is missing, WARN and let the user define it, don't auto-fill from code. Ordering: populate the values into EVERY config first, verify them, and delete the code fallback in the same change — never leave a window where configs lack values and the fallback is already gone. Populate alias/mapping values ONLY for names that appear in the actual artifacts (fai/GTF/BAM contig naming) — speculative key variants (e.g. GenBank accessions when every file uses RefSeq) are dead weight the user strikes on sight.
 
 ## Semantic Grouping Convention
 

@@ -195,6 +195,7 @@ A skill exists to make the agent's process more predictable — the agent reliab
 8. **Skipping the docs generator or pushing its unrelated drift.** Both directions are wrong: no regen = orphan skill with no docs page; blind regen = a ballooned diff full of other skills' drift.
 9. **Expecting the current session to see the new skill.** The loader is initialized at session start.
 10. **Letting skills accumulate sediment.** When adding a rule, remove the old wording it replaces.
+11. **skill_manage security scan blocking benign explanatory text.** The scan flags destructive-command tokens (disk formatter/overwrite patterns) in newly added skill text and rolls back the WHOLE operations batch, earlier successful ops included. When a skill must explain such a command, describe the behavior instead of naming the command; after rewording, reissue every operation — an abort applies nothing.
 
 ## Verification Checklist
 

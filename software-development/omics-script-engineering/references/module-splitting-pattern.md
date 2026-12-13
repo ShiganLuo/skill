@@ -116,6 +116,41 @@ When using `run:` blocks, `conda:` directive is NOT allowed. Either:
    f.write("source /path/to/conda/bin/activate /path/to/env\n")
    ```
 
+## Splitting a producing concern out of a report/aggregate module
+
+When an aggregate (report) module computes its own analysis products (figures,
+intersection tables) rather than only consuming them, extract the production
+into a standalone module and leave the report a pure consumer. Shape (venn/upset
+→ `modules/overlap` case):
+
+1. The new module takes the analysis script(s) AND the helper copies they need
+   (e.g. a bundled plot lib); delete the old copies in the report's `bin/` once
+   nothing there imports them.
+2. The report CLI grows one OPTIONAL dir argument per extracted family
+   (e.g. `--venn-dir`): points at the producer's output dir; empty/missing = the
+   corresponding slides/sections are skipped, so the report stays runnable
+   without the new module.
+3. The report's .smk declares the consumed files as CONDITIONAL inputs: gate
+   the list on the same condition the producer needs (e.g. >= 2 contrasts);
+   an empty list is the legal off state.
+4. node.py registers the new module's outfiles gated on the SAME enable flags
+   as the upstream producer's registration PLUS the new module's own
+   precondition (e.g. `enable_deseq2 and enable_TEcount and len(contrasts) >= 2`).
+   Mismatched gates fail silently in both directions: too narrow and the module
+   never enters the DAG (no target requests its outputs); too wide and
+   registered outputs have no producing rule path.
+5. Preserve user-visible output names (Excel sheet names, figure stems) across
+   the split — compatibility with already-delivered files outranks
+   naming-convention cleanup.
+6. Verify the consumption contract by BYTES, not eyeball: regenerate the
+   report in scratch pointed at a fresh producer run, extract the pptx's
+   embedded media (`ppt/media/*`), and assert each producer figure's sha256
+   equals the embedded part it should map to — identical hashes prove the deck
+   embedded the producer's files, while a deck that still self-produces shows
+   different bytes despite identical-looking slides. Re-establish the old
+   pipeline's regression numbers (set/intersection counts) on real data and
+   put them in the verification spec as the expected baseline.
+
 ## Example: mimseq module splitting
 
 mimseq was split from one monolithic rule into 6 sub-modules:

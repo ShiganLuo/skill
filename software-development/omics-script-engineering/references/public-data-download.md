@@ -19,6 +19,14 @@ one self-contained project dir per dataset.
    → `parsed/GSE*_SRA.tsv` (one row per SRR: gsm, srr, library_layout,
    size_mb, read counts) joined with GSM sample metadata (sex/tissue live
    in `sample_characteristics_ch1`). Select the sample batch here.
+   Starting from SRS accessions instead (no GSE):
+   `python src/download/SRS_metadata.py -g LABEL=ACC1,ACC2 -o <project>/`
+   → `sample_metadata.tsv` (per-sample: BioSample, alias, organism, sample
+   attributes + a `group` column from `-g LABEL=ACC,...` /
+   `--group-file` labels) and `run_metadata.tsv` (per-run: SRR, layout,
+   read_count, fastq_ftp/md5/bytes). The ENA filereport endpoint hoists
+   `run_accession` to the first column regardless of requested field
+   order — validate the returned header as a set, keep its order.
 3. **Download with `src/download/sra_download.py`**: write a download meta
    TSV with columns `SRR` + `Layout` (PAIRED/SINGLE, copied from the
    GEO_soft SRA table's library_layout), then

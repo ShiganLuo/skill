@@ -7,8 +7,23 @@ Trigger: writing/editing .smk rules, module includes, node.py registration, IO l
   rule's params + cmd assembly in `<m>.smk`, the defaults block in
   `<m>.json`, and the property in `<m>.schema.json` — a flag wired into
   only the script never reaches pipeline-generated runs. New options must
-  be opt-in (no flag = unchanged output and filenames), so existing
+  be  opt-in (no flag = unchanged output and filenames), so existing
   results and tests keep their meaning.
+
+- **A rule-template CONVENTION change in `modules.md` is quoted
+  normatively in a scattered set of places** — modules.md's 标准模板 +
+  要点 list + auxiliary code blocks (多命令序列 / Python+shell 混合) +
+  标准形态 prose, plus the skill's `templates/module_skeleton.smk`,
+  `references/module-spec-compliance-checklist.md`, and example snippets
+  in unrelated references (scanpy/scRNAseq/deeptools notes). Sync them
+  ALL in one pass and grep the OLD marker string across both the repo doc
+  tree and the skill dir before reporting done — a surviving quote in one
+  auxiliary snippet turns the next compliance audit against
+  otherwise-correct code. (The convention this replaced: receipt `.sh`
+  success echo → `start_ts = time.time()` before `try:` + `finally`
+  logging `finished at {end} (elapsed {n}s)` mirrored to the Start line,
+  success-agnostic wording because failure runs also pass through
+  `finally`.)
 
 - **Snakemake IO**: declare every consumed file via ONE input function +
   `unpack()` so existence is validated at DAG build (optional refs join
@@ -41,7 +56,14 @@ Trigger: writing/editing .smk rules, module includes, node.py registration, IO l
   Snakemake force-removes the whole dir before every job rerun
   (IOFile.remove passes remove_non_empty_dir=True for is_directory),
   wiping caches and artifacts — track a marker file (`mei/mei.done`,
-  touched after success) or an explicit file list. Spec:
+  touched after success) or an explicit file list. Declared FILE outputs
+  are deleted before a rerun job executes too (the previous deliverable
+  is gone at job start), so a stamp cache gated on output-existence never
+  hits under `--forcerun` and silently recomputes the expensive step: the
+  stamp sidecar (NOT a declared output, so it survives) must carry the
+  computed payload itself (fingerprint + rows/summary) and REPLAY the
+  declared outputs on hit; a fingerprint-only stamp without the payload
+  reads as a miss, never a hit. Spec:
   `modules/modules.md` §输出声明.
 
 - Pipeline-internal interfaces take ONE input form — the canonical data
@@ -134,13 +156,37 @@ Trigger: writing/editing .smk rules, module includes, node.py registration, IO l
   means some input resolved to None (a null config key passed through
   bare) — check inputs before suspecting the output block.
 
+- params values are WILDCARD-SCANNED: any free-text config value placed
+  directly in `params:` — group names carrying mathtext braces
+  (`TLSCS$_{pub}$`), inline JSON, paths containing `{}` — triggers
+  `WildcardError ... Wildcards in params cannot be determined from output
+  files` at DAG build (the quoted token in the error, e.g. `'pub'`, is the
+  parsed placeholder name — look for THAT substring in your config
+  values). The remedy is snakemake's own prescribed one: wrap every
+  free-text params value in `lambda wildcards: <value>`; params functions
+  are not wildcard-expanded. Wrap the whole free-text set in one change
+  (group/sample names, JSON-shaped dicts, column orders, paths), not just
+  the value that happened to trip —  numeric params are safe bare.
+
+- Editing a module's external bin engine does NOT invalidate existing
+  outputs: `--rerun-triggers code` checks the RULE body, not the script
+  the run block invokes, and mtime sees no new input — a re-run after an
+  engine fix reports "nothing to be done" and serves the stale figure.
+  Regenerate with `--forcerun <rule>` (run.py form) or by deleting one
+  target output to trip the mtime trigger; do the same for run_module
+  standalone runs (pass `--snakemake-args --forcerun <rule>` or delete
+  the target).
+
 - Adding a config-driven rule to a module touches FOUR config surfaces,
   and a dry-run harness misses two of them: the rule `.smk`, the runtime
   `config/<Workflow>.json`, the module defaults doc
   `modules/<m>/<m>.json`, and the module's flat
   `modules/<m>/<m>.schema.json` (the binding one — `SchemaValidator`
   validates module json against it; the workflow-level schema often
-  leaves `Params` unconstrained by design). Hand-built scratch configs
+  leaves `Params` unconstrained by design). A knob the USER tunes adds two
+  more — the top-level `config/<Wf>.schema.json` entry and the module
+  README parameter table/example (five-layer sync rule and the
+  visible-knob/default semantics: `references/pitfalls-config-schema.md`). Hand-built scratch configs
   bypass the module pair, so they lag silently until the next real run —
   audit all four with `SchemaValidator().load(<module>.schema.json)`
   .validate(json.load(<module>.json))` before reporting done. **Deleting a
@@ -278,6 +324,43 @@ Trigger: writing/editing .smk rules, module includes, node.py registration, IO l
   parse time), discovery must be a runtime checkpoint fan-out instead of
   `glob_wildcards` — see `references/snakemake-module-wiring.md`.
 
+- A checkpoint's discovery index (its `output:` file listing units) is
+  STALE-PRONE: it persists across config changes and keeps feeding old
+  scope to every targets/input function built on it, so a newly added
+  config scope filter (`modes: [gene]`) silently does nothing while the
+  index still lists every mode. Before trusting a scope-filtered run,
+  read the discovery index and assert its composition matches the
+  configured scope; delete the index to force checkpoint regeneration.
+  Scope filters themselves must key off the configured scope (units
+  whose mode is in `modes`), not a hardcoded excluded mode — a
+  "skip te" filter leaks every other out-of-scope unit when the index is
+  stale.
+
+- External names embedded in path segments (gene-set display names,
+  comparison labels) carry path-significant characters, and three
+  separate sites break silently on them: (a) `wildcard_constraints`
+  character classes must ADMIT every character the names legitimately
+  carry — a `[A-Za-z0-9._-]+` class stops matching gene sets with spaces
+  and the rule vanishes from the DAG with MissingRuleException for
+  outputs a sibling rule produces fine; (b) `shell(f"bash {script}
+  >> {log}")` must `shlex.quote` BOTH paths — a space-bearing segment
+  word-splits into exit 127 "command not found"; (c) filename STEMS
+  built from external names must be sanitized (`/`, `:`, `*`, `?`,
+  quotes) at EVERY construction site including plot-save helpers, not
+  only the final `open()` — one name can enter both a directory segment
+  and a filename, and a `/`-bearing name splits the save path into a
+  non-existent directory (same family as sample ids carrying `/`).
+  Mechanism for quotes specifically: snakemake EATS a leading single quote
+  when parsing wildcards back from a target path, so the declared outputs
+  (target-derived) and the run block's wildcard-derived paths diverge by
+  that one character — MissingOutputException "parent dir not present"
+  while the near-identical no-quote name sits in the parent listing.
+  Therefore strip `'`/`"` from derived name TOKENS at the generator (every
+  copy of the tokenizer) and keep the resolver's comparison form identical
+  so token↔name round trips stay exact. When wildcard semantics are in
+  doubt, a one-rule snakemake repro (output pattern + run block printing
+  `wildcards.<x>`) settles it in one minute.
+
 - Scripted INSERTION of directive lines into rule blocks (adding
   `resources:`, `threads:`) fails in three shapes that show up only at the
   damaged site's parse: (a) the block's last line may carry NO trailing
@@ -330,13 +413,21 @@ Trigger: writing/editing .smk rules, module includes, node.py registration, IO l
   prove such modules with a scratch-config `snakemake -n` dry-run against
   the module .smk directly instead of looking for a test-unit name.
 
-- Subworkflow .smk files wire EVERY module unconditionally; run/skip
-  gating lives ONLY in node.py's outfiles registration (outfiles drive
-  the workflow). Do not wrap `module`/`use rule` blocks in
-  `if not Params.skip_x` or config-emptiness tests; the one legitimate
-  smk-side gate avoids a CONFLICT between two modules. Keep the skip_*
-  keys in the config schema and read them in `run<Workflow>()`, which
-  registers or omits each module's outputs. Corollary: un-gating a
+- Subworkflow .smk files wire modules unconditionally, and SOFT run/skip
+  gating (enabled flags, optional analyses) lives ONLY in node.py's
+  outfiles registration (outfiles drive the workflow). Do not wrap
+  `module`/`use rule` blocks in `if not Params.skip_x` preference tests
+  (the one legacy smk-side gate avoids a CONFLICT between two modules);
+  keep the skip_* keys in the config schema and read them in
+  `run<Workflow>()`, which registers or omits each module's outputs.
+  HARD input conditions are the exception (user ruling: the judgment
+  belongs at node.py's registration decision): when a module is
+  meaningless without an input knob (BrdU read lists, motif BED — the
+  module README's 边界声明 marks them), node.py judges the condition at
+  registration and the subworkflow gates the `use rule` import on the
+  SAME predicate (`if _replication_labeled:` shape), because explicit
+  rule targeting bypasses the outfiles manifest — see the manifest-gate
+  bullet below. Corollary: un-gating a
   module that sat behind a default-off gate is the first time the
   WORKFLOW ever parses it — sweep it before removing the gate for the
   defect shapes that survive a green `run_module.py --test`: f-string
@@ -348,6 +439,30 @@ Trigger: writing/editing .smk rules, module includes, node.py registration, IO l
   `run.py --test <workflow>` PLUS a dry-run variant with the gate
   flipped on to exercise the conditional-input lambdas.
 
+- **A node.py registration gate is a MANIFEST gate, not an execution
+  gate.** With an analysis's required input knob EMPTY (labeled-read
+  lists, motif BED, a comparison list), node.py warns and omits the
+  outfiles — but the rule still executes when targeted (replay, explicit
+  target) and writes EMPTY-but-successful deliverables: a figure with
+  axes/reference lines only, TSVs with headers or nan rows. Diagnose an
+  empty delivered figure in this order before suspecting the plot code:
+  module logger counts ("labeled=0", "motifs=0", "typing skipped") →
+  output TSV rows for nan → the materialized config's input knobs
+  (raw.json Params) → the generated receipt .sh for missing CLI flags →
+  upstream input feasibility (does the source data even carry what the
+  knob expects). The decision point is node.py's registration (warn +
+  omit outputs — never a silent rule-layer skip); enforcement for a
+  hard-condition module is conditional `use rule` registration in the
+  subworkflow on the same predicate, so `run.py --forcerun <rule>` dies
+  with MissingRuleException instead of writing empties. Verify BOTH
+  branches: `snakemake --list-rules --configfile <raw.json>` must show
+  the module's rules when the knob is filled (test with a scratch config
+  copy + dummy knob inputs) and none when it is empty, plus a dry-run of
+  the explicit target on the empty branch. When rules must stay
+  registered, the fallback is an engine exit non-zero naming the empty
+  knob (or collapsing the rule's outputs at parse time) — a green empty
+  run is the worst outcome because the artifact looks like a result.
+
 - When node.py's registered outfiles DISAGREE with the subworkflow smk's
   module-config outdir, check `git status` + `git diff` on the smk FIRST:
   a dirty smk with renamed outdir segments is the user's in-flight layout
@@ -356,3 +471,23 @@ Trigger: writing/editing .smk rules, module includes, node.py registration, IO l
   target no rule can produce), translating removed smk gates into
   registration guards (e.g. register the spectrum output only
   `if designPairs:`) so gating semantics move to node.py.
+
+- Tools that CONSUME raw.json (estimate_storage.py et al): raw.json records
+  no workflow name (derive it by Dice-scoring the instance's Params+resources
+  keys against every config/<wf>.json template, or ask via CLI), and input
+  files live at `sample_params.raw_files` (post sample-params split) OR
+  `Params.workflow.raw_files` (legacy runs) — read both. scRNAseq
+  cellranger_dir mode legitimately has empty raw_files with inputs in
+  `Params.workflow.cellranger_dirs` / `sample_params.cellranger_input_dict`.
+  The `outfiles` list is the authoritative deliverable set for EVERY
+  workflow (run<Workflow>() registers it) — size undeclared products via it.
+- **subworkflow 转发给模块的 Params 是裁剪的,规则读 node.py 派生值必须留回退**:node.py 写进 raw.json 的 `Params.<tool>.<rule>.<key>`(如 `tmp-dir`)只有被 subworkflow 的模块配置 dict 逐 key 转发才到达规则;只转部分 key 时规则取到 None 并静默降级(gatk_somatic 丢掉 `--tmp-dir`,临时写入落到 java 默认)。规则侧用 `... .get(key) or tmp_dir_root()` 形态兜底(gatk_prepare 既有模式),改完用 `--test shell` 读回执 grep 参数值确认真的进了命令行——dag 测试不求值 params。临时写入一律经 run 命名空间(`tmp_dir`/`job_tmp_dir`,见 `docs/temp-space-cleanup-hardening.md`),清理只删自己名下命名空间。
+
+- A hand-written gate model over node.py (e.g. the estimate_storage
+  MANIFESTS) drifts silently from run<Workflow>() registration gates:
+  `hifiasm_qc` is registered unconditionally per sample under its own
+  `Params.hifiasm.qc.enabled` and pulls the whole hifiasm assembly into the
+  DAG even with `Params.telomere.enabled=false`. When a gated manifest class
+  and the registered outfiles disagree, trust the registration (run* is
+  ground truth for what a run produces) and fix the class gate to the
+  any-of condition actually used by node.py.

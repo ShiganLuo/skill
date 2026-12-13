@@ -93,6 +93,61 @@ prs.save("output.pptx")
 img_store.cleanup()
 ```
 
+## Verifying the Deck
+
+Report generators embed figures via `_add_picture()`-style helpers that
+silently skip anything they can't resolve — a path bug yields a text-only
+deck and exit code 0. Always prove images landed after generating:
+
+```bash
+unzip -l output.pptx | grep -c ppt/media        # expect one per figure
+```
+
+A figure-heavy deck under ~100 KB has zero embedded images.
+
+### Auditing image↔slide correspondence ("slide图片对不上")
+
+When the user reports that slide images don't match, run
+`scripts/audit_pptx.py DECK.pptx SOURCE_DIR...` (stdlib-only: extracts the
+deck, maps slide→media via slide rels, byte-hashes embedded media against
+source trees, flags aspect distortion >3% and overlapping shapes). Then
+verify content in this order:
+
+1. **File level (decisive)** — every embedded image should be byte-identical
+   to a source figure whose path matches the slide's contrast/direction
+   (e.g. `.../Young_2M_vs_Old_12M/TEcount/volcano/...` on the Young-vs-Old
+   slide). Byte identity also proves the deck is not stale relative to
+   regenerated figures.
+2. **Content level** — `vision_analyze` the original embedded media (never a
+   downscaled slide preview — small composites make vision invent
+   plausible-but-wrong labels like sample names and counts) and ask for the
+   plot's own title/legend/labels; compare against slide title and bullets.
+   Counts quoted in slide text must match figure legends (volcano up/down n,
+   intersection sizes, NES values).
+3. **Numeric tables** — spot-check slide table rows against the source
+   TSV/CSV the figures came from (top DE features, enrichment terms). This
+   localizes which side is wrong when table and figure disagree.
+
+Do step 1 plus the audit script first and give the verdict before
+exhaustive visual passes — the user wants the answer promptly, not a replay
+of the audit. Verify in the same container the pipeline uses to produce the
+report (e.g. `apptainer exec --bind <data-root> report.sif python3 ...`): if
+it can build the deck it can validate it. If no slide renderer (soffice)
+exists anywhere, an HTML re-render of slide XML geometry is a last resort
+for layout only.
+
+## Fonts (user standard, applies to all report modules)
+
+- Figure text (matplotlib): latin = Times New Roman, CJK = SimSun (宋体), via
+  per-glyph fallback: `plt.rcParams["font.family"] = ["Times New Roman", "SimSun", ...CJK/DejaVu fallbacks]` (matplotlib >= 3.6). Always set
+  `axes.unicode_minus = False`.
+- PPTX text: per-run `a:latin typeface="Times New Roman"` + `a:ea typeface="宋体"`
+  (python-pptx `font.name` sets latin only; add `a:ea` right after `a:latin` via
+  lxml `addnext`). Apply deck-wide with an `apply_deck_fonts(prs)` helper called
+  before `prs.save()`.
+- Fonts live in /home/luosg/.local/share/fonts and are baked into the report SIF
+  (/data/16T/Database/env/report/report.sif) at /usr/local/share/fonts/user.
+
 ## Pitfalls
 
 - **User explicitly rejected** colored boxes/shapes as figure substitutes — always use matplotlib for real data
@@ -107,4 +162,13 @@ img_store.cleanup()
 - **Workflow description should be generic** — filtering parameters vary by tissue and quantification method; don't hardcode one specific set of parameters
 - **PPT must be comprehensive** — include: workflow, QC results, cell type proportions (all groups), marker lists, differential analysis, conclusions
 - **Table formatting** — use alternating row colors, centered text, bold headers (see RNAseq_report pattern)
+- **Images on disk but not in the deck?** Check the extension guard first: `os.path.splitext(path)[1]` keeps the dot (".png") while extension whitelists usually don't ("png", "jpg", ...) — the comparison rejects every file and `_add_picture` silently returns None. Normalize with `lstrip(".")`.
+- **A slide is missing a figure that exists on disk** → the module built a different path than the producer wrote. Diff them: upstream pipelines reorganize output layouts (e.g. quant-method nesting `<contrast>/TEcount/PCA/...` vs expected `<contrast>/PCA/...`). Resolve with a probe helper that tries both layouts instead of hardcoding one.
+- **Right source file, wrong chart type = generator fallback, not a mapping bug.** When byte-hashing proves the slide image IS its named source figure yet the content is a degraded or different chart (e.g. a single-bar "Intersection Size" chart where the title promises a Venn), grep the generator for `except ImportError` / fallback plot branches — a missing plotting lib makes it silently draw a substitute chart type. Slide titles are not evidence of intended content either: shared i18n label keys get reused across slide types and name the wrong chart family; trust the figure's own title/labels via `vision_analyze` on the embedded media.
+- **Report modules copy shared helpers verbatim** — after finding a bug in one `*_report/bin/generate_report.py`, grep every sibling report module for the same pattern and fix them together; they were all copy-pasted from the same template.
+- **After generating figures, check matplotlib `findfont` warnings** — a missing CJK font silently renders Chinese labels as tofu boxes in the embedded figures even though slide text is fine.
+- **Table extents lie** — `<a:tr>` rows auto-grow at render to fit text, so a graphicFrame's declared `<a:ext>` is a creation-time minimum, not the rendered size. Budget ≥0.28 in per table row (10–11pt) when checking layout; a 14-row table declared at 2.5 in overflows the slide at render even though XML extents show no overlap.
+- **graphicFrame transforms live in `p:xfrm`, not `a:xfrm`** — parsing slide XML with an `a:xfrm` lookup silently drops every table from geometry audits and HTML previews, producing misleading "no table on this slide" results. Check both namespaces (`el.find('.//a:xfrm') or el.find('.//p:xfrm')`).
+- **Header bar vs title textbox overlap is by design** — `_header()` puts the title text over the navy bar; ignore that pair when triaging overlap reports from the audit script.
+- **Regenerating one figure refreshes more than one file** — figure scripts emit one format per `--format` flag while deliverables keep twins (png + pdf) and result dirs get bundled (`results_pdf.zip`). Re-run with every delivered format, then rebuild the bundle and diff its listing against disk (`unzip -Z1 zip | sort` vs `find . -name '*.pdf' -printf '%P\n' | sort`) — the diff catches files that appeared after the last bundle. A zip that silently serves stale figures defeats the regeneration.
 - **Never hardcode sample-to-group mappings or display names** — `infer_group()` and `_short_name()` must be configurable via JSON config (`sample_groups`, `short_names`) with CLI passthrough (`--sample-groups`, `--short-names` as JSON strings), falling back to auto-detection when not provided. Same for group color maps in plots — use a dynamic fallback palette instead of hardcoded `{"7SL": ..., "U1": ...}` dicts. See `ncRNAseq_report` module for the full pattern: JSON defaults → smk `config.get()` → `_json.dumps()` in cmd → `argparse` → module-level `_SAMPLE_GROUPS` / `_SHORT_NAMES` dicts populated in `main()`.

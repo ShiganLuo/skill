@@ -80,6 +80,7 @@ The user will call out a missing backup ("记得备份"). Backups are the FIRST 
 - Pre-load the Matrix namespace in the probe (`requireNamespace("Matrix")`) — lazy namespace loading mid-print makes the first sparse-matrix dim line vanish from output.
 - Quote delivered filenames literally (e.g. `fei_inter_clu(1).Rdata`) — parentheses break unquoted shell paths and globs.
 - Seurat v5 `Assay5` has no single counts slot: per-sample matrices live under `attr(assay, "layers")` as `counts.<sample>` / `data.<sample>` plus `scale.data`, with genes in `attr(assay, "meta.features")` rownames. Older `Assay` objects use `counts`/`data`/`scale.data` slots directly — the probe handles both, do not assume one shape.
+- Writing a derived h5ad from a backed read trips two pandas/anndata guards: assigning a NEW label into a categorical column (`obs[col].loc[mask] = "..."`) raises "Cannot setitem on a Categorical with a new category" — `astype(str)` the column before filling; and a backed-read obs index can come back as pandas string dtype that anndata refuses to serialize — set `ad.settings.allow_write_nullable_strings = True` (or cast to object) before `write_h5ad`. An obs-only AnnData (`X=None`, shape n×0) is a legal labels file for obs-based engine contracts.
 
 ## Support files
 

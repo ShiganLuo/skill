@@ -401,3 +401,46 @@ Hard filters are absolute thresholds; MAD adapts to data distribution. The `max_
 - **Don't reimplement what tools already do**: If scanpy handles gene selection
   internally, don't add custom selection logic on top. Understand what the tool
   does before adding layers.
+
+## Rewriting Pipeline h5ads: Nullable-String Write Guard
+
+These h5ads round-trip index columns (obs/var/raw.var index, e.g. `gene_barcode`)
+as pandas `string` dtype. `adata.write_h5ad()` then raises
+`RuntimeError: anndata.settings.allow_write_nullable_strings is False` — plain
+REWRITES of an already-written file fail even though the pipeline wrote it once.
+Fix: set `anndata.settings.allow_write_nullable_strings = True` before writing
+(the file already uses that encoding, so the contract is preserved). Wrap the
+tmp-file + `os.replace` atomic write in try/except that deletes the tmp on
+failure — a crashed write otherwise leaves a multi-GB `.tmp<pid>` behind.
+
+## Loading module bin scripts via importlib
+
+`modules/scanpy/bin/plot.py` resolves `LogUtil` as a SIBLING import
+(`from LogUtil import setup_logger`), which works only when its own bin dir is
+on `sys.path`. Loading it from an external tool via
+`importlib.util.spec_from_file_location` needs `sys.path.insert(0, <bin dir>)`
+first, else `ModuleNotFoundError: No module named 'LogUtil'`.
+
+## Reuse h5ad_annot_io.py for analysis-script h5ad reads
+
+New analysis/audit scripts that read annotated h5ads should reuse
+`src/scRNAseq/scripts/python/utils/h5ad_annot_io.py` instead of hand-rolling
+h5py reads: it decodes all three obs/var string-column layouts
+(`{categories, codes}`, `{values, mask}`, plain dataset) and enforces the
+gene-space pairings (raw/X ↔ raw/var = full log-normalized space — never
+re-transform; layers/counts ↔ var = HVG counts) that hand-rolled readers
+silently get wrong. Gene-set scoring modes and their biases are documented
+in its docstring.
+
+## mode_reannotate does NOT refresh evidence signature packs
+
+`scRNAseq.py reannotate` regenerates annotation_report.tsv, marker UMAPs and
+annotate_umap_cell_type from the override JSON's own evidence blocks — the
+auto-run LLM `evidence.programs` gene sets are never persisted (not in
+audit_report.json, annotation_audit.json, evidence TSVs or decision_log.md),
+so `plot_signature_pack` (evidence/<ct>.png, UMAP-based) cannot be faithfully
+re-rendered after the fact; its score panels are computed from those genes via
+`score_genes`. Re-rendering with substitute genes would falsify the panels AND
+overwrite the persisted `_z_*` score columns in the h5ad. Treat evidence/<ct>.png
+as run-time artifacts; if a later coordinate layout change must propagate to
+them, the program gene sets must be captured first.

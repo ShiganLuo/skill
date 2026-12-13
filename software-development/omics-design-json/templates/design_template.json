@@ -1,0 +1,18 @@
+{
+  "TissueOrScope": {
+    "groups": {
+      "<source>_<control_condition>": ["<sample_id_ctrl>"],
+      "<source>_<experiment_condition>": ["<sample_id_exp>"]
+    },
+    "comparisons": {
+      "<semantic_name>": {
+        "groups": ["<source>_<control_condition>", "<source>_<experiment_condition>"]
+      },
+      "<chain_name>": {
+        "groups": ["<g1_baseline>", "<g2>", "<g3>"],
+        "coding": "consecutive"
+      }
+    },
+    "tests": ["pairwise"]
+  }
+}

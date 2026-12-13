@@ -53,6 +53,6 @@ Read the user's wiki, project directories, and code repos to find:
 ## User Context (2027届)
 
 - <本科院校> <专业>（本科）→ <硕士院校> <专业>（硕士，2024-2027）
-- Currently at <EMPLOYER> (<EMPLOYER>), Beijing
+- Currently at <EMPLOYER>, Beijing
 - Target: medical AI / LLM direction, bioinformatics engineer roles
 - Has extensive wiki covering multi-omics, full-stack dev, pipeline engineering

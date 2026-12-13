@@ -38,6 +38,10 @@ fields, and package health checks. It does not render documents itself
 
 - Python 3.10+ with `python-docx` installed:
   `pip install python-docx` (import name is `docx`; lxml comes with it).
+  Invoke the scripts with the interpreter that actually has python-docx
+  (on this host: `env -u PYTHONPATH /home/luosg/miniforge3/bin/python
+  scripts/docx_read.py …`) — the shell's default `python3` may lack the
+  module.
 - Comments `add` uses the native API on python-docx >= 1.2 and an XML
   fallback on older versions — both are automatic.
 - For image blocks: the image files must exist locally (PNG/JPEG).
@@ -101,7 +105,11 @@ python scripts/docx_validate.py out.docx
    `--text` returns body paragraphs, all table cell text, and
    header/footer text as JSON. `--structure` returns the heading outline
    plus paragraph/table/section counts. `--images DIR` copies every file
-   under `word/media/` out of the package.
+   under `word/media/` out of the package. JSON top-level keys:
+   `--text` → `body`/`tables`/`headers`/`footers` (body items are plain
+   strings); `--structure` → `outline`/`paragraph_count`/`table_count`/
+   `tables`/`section_count` (outline items carry `index`/`level`/`text`).
+   Parse those keys — don't guess `paragraphs`/`headings`.
 3. **Edit.** Use `scripts/docx_edit.py`. `replace` walks body, tables
    (nested included), headers and footers, and preserves run formatting;
    add `--body-only` to skip headers/footers. Pass `-o out.docx` to keep
@@ -138,9 +146,16 @@ soffice --headless --convert-to pdf --outdir outdir/ file.docx
 ```
 
 Check availability first (`command -v soffice || command -v
-libreoffice`). If neither exists, tell the user PDF conversion is
-unavailable in this environment rather than improvising — python-docx
-cannot render PDFs, and layout fidelity requires a real renderer.
+libreoffice`). If neither exists, use the throwaway Docker fallback:
+`docker run --rm -v "$PWD":/doc -v outdir:/out ubuntu:24.04 bash -c
+"apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq
+libreoffice-writer fonts-noto-cjk poppler-utils >/dev/null 2>&1 &&
+soffice --headless --convert-to pdf --outdir /out '/doc/file.docx'"`.
+The container is ephemeral: `apt-get update` must run inside the same
+`docker run` as the install (a retry without it exits 100 with empty
+output). Then `pdftoppm`/`pdftotext` the edited pages and
+`vision_analyze` them before delivering — python-docx cannot render,
+and layout fidelity needs a real renderer.
 
 ## Pitfalls
 
@@ -165,6 +180,9 @@ cannot render PDFs, and layout fidelity requires a real renderer.
   `docx_validate.py` verifies the zip, required parts, relationship
   targets, image magic bytes, and referenced styles. It is NOT XSD
   validation — a file can pass and still contain XML Word dislikes.
+  It also cannot see layout: unstyled tables and words split mid-term
+  pass validation happily. Render to PDF (LibreOffice) and look at the
+  edited pages before declaring an edit done.
 - **Style names must exist.** Applying a style that isn't defined in the
   document raises `KeyError`. Built-ins like `Heading 1`, `List Bullet`,
   `List Number`, `Table Grid` exist in the default template; custom
@@ -176,6 +194,23 @@ cannot render PDFs, and layout fidelity requires a real renderer.
   which resets runs in that cell to plain formatting.
 - **Encoding.** All JSON specs/values files are read as UTF-8 explicitly;
   never rely on locale defaults when writing your own glue code.
+- **Cloned paragraphs carry duplicate `w14:paraId`.** Deep-copying a
+  paragraph element to reuse its style (new caption/heading/note) copies
+  its `w14:paraId`; Word can treat duplicate ids as corrupt, show its
+  repair dialog, and the repair rebuilds the style sheet — the user then
+  sees the whole document unstyled. After bulk-cloning paragraphs, scan
+  `w:p/@w14:paraId` for duplicates and give every repeat a fresh unique
+  8-hex id before saving.
+- **`add_table` tables carry only a table-style reference.** In documents
+  whose tables carry direct formatting (explicit `w:tblBorders`/`w:jc`/
+  `w:tblLayout`/`w:tblCellMar` in `tblPr`, a paragraph style in cell
+  `pPr`), a table built with `doc.add_table()` + `tbl.style = ...` renders
+  unstyled in Word/WPS even when LibreOffice draws the style's borders.
+  Mirror an existing table's `tblPr` and cell `pPr` onto new tables;
+  budget column widths from content (12pt CJK glyph ≈ 240 twips + cell
+  margins — equal-width defaults split words mid-term) and break long
+  headers at semantic points with explicit `w:br`.
+- **`run.text = ...` destroys field codes.** The python-docx run text setter removes *all* non-rPr children of the run — including `w:fldChar` and `w:instrText`. A find/replace helper that rewrites every run in a paragraph silently flattens SEQ/REF/ADDIN fields into stale literal text and breaks numbering chains (a caption's SEQ field gone → every later caption renumbers). Edit only the runs whose text actually changes; leave field runs untouched.
 - **Don't unzip-and-sed the XML.** Edit through the scripts (or
   python-docx); raw text substitution in `document.xml` corrupts files
   easily. Use `patch`/`write_file` only for the JSON inputs, never on the

@@ -14,7 +14,7 @@ metadata:
 # scRNAseq Auto Mode Annotation
 
 ## When to Use
-- Running `scRNAseq.py --mode auto` for automated cell type annotation
+- Running `scRNAseq.py auto` (subcommand form; `-i/-o/-p` plus `-x -S <genome> -T <tissue>`) for automated cell type annotation
 - Improving annotation accuracy with species-specific markers
 - Adding new parameters to the scanpy Snakemake module
 - Debugging LLM-based annotation workflows
@@ -81,10 +81,14 @@ See `references/architecture-evolution.md` for v3→v14 history.
 | `--min-genes` | 200 | QC: min genes per cell |
 | `--min-counts` | 3000 | QC: min UMI per cell |
 | `--max-pct-mt` | 20 | QC: max MT% |
-| `--llm-method` | (required) | openai/anthropic/ollama — NOT read from env vars |
-| `--llm-model` | (required) | Model identifier — NOT read from env vars |
-| `--llm-base-url` | (required) | API endpoint — NOT read from env vars |
-| `--llm-api-key` | (required) | API key — NOT read from env vars |
+| `--llm-method` | (required) | openai/anthropic/ollama |
+| `--llm-model` | (required) | Model identifier (empty → `gpt-4o` fallback cascade) |
+| `--llm-base-url` | (required) | API endpoint |
+| `--llm-api-key` | (required) | API key |
+
+Argparse defaults DO fall back to `LLM_*` env vars (so env-only replay
+works), but expand all four from the `.bashrc` `LLM()` function and pass them
+explicitly — see the LLM-config pitfall.
 
 ## Species Mapping
 
@@ -150,6 +154,68 @@ te_dominated alone does NOT trigger filtering — scTE data has real
 ERVK_high/Alu_high populations.
 
 ## Pitfalls
+
+### ✅ UMAP style: axes on, grid off + plot-only refresh
+User style: UMAP figures keep coordinate axes (spines, numeric ticks, UMAP1/UMAP2) but NO gridlines. `ax.grid(False)` in `_umap` (modules/scanpy/bin/plot.py) enforces it — scanpy 1.11 `sc.pl.umap` in scanpy.sif leaves gridOn=True in that call shape even though rcParams say otherwise. To refresh report UMAPs WITHOUT re-running LLM annotation: write a scratch driver that imports ScanpyPlotter and repeats mode_auto's final plot calls against the final h5ad, run via `apptainer exec --bind /data/16T /data/16T/Database/env/scanpy/scanpy.sif python driver.py` (/data/16T is NOT auto-bound), generate into scratch, verify, then copy only affected files over. Final h5ad equals iteration-01 state when the run ends `outcome: clean` in iteration_summary.txt.
+
+Marker-panel refresh (`plot_markers`): it DELETES `<plot_dir>/marker/` (shutil.rmtree) before writing — always point the driver at a scratch plot dir and copy back only the target cell-type PNG. Pass the full final annotation dict (cluster -> {cell_type, key_markers}) or the cluster-ref panel changes (figure title `[C5]` picks up extra clusters when stale labels are used); take labels from h5ad obs / annotation_report.tsv final rows, never from `audit_report.json` iteration snapshots. The LLM tissue-panel base (canonical_map) IS on disk: `<reports>/table/audit_report.json` carries `tissue_cell_types` ({cell_type: [genes]}) and `marker_supplement` (mirrored by `table/marker_supplement.auto.json`) — load both from there and pass them to `plot_markers`; only reconstruct panel order from the old figure if that file is missing. `marker_supplement.auto.json` is regenerated every run; a human `-X marker_supplement` JSON overrides per cell type and is the durable edit point.
+
+### ✅ UMAP "分散过度/太散" — diagnose the layer, then re-embed without re-clustering
+A terse figure complaint ("分散过度") can come from three layers; get numbers for each before proposing a fix: (a) embedding params, (b) one cell type sitting in several distant islands, (c) figure composition (point size, legend width, margins). The pipeline hardcodes `sc.tl.umap(min_dist=0.1, spread=0.8)` (scRNAseq.py) — min_dist 0.1 collapses clusters into tight islands floating in large gaps, the classic "分散" look. Re-embed from the STORED neighbors graph: `sc.tl.umap(adata, min_dist=0.5, spread=1.0)` — no re-clustering, no relabeling — then re-render every figure that carries UMAP coordinates in the same pass (root `annotate_umap_*`/`cluster_umap_*` + the whole `marker/` dir), backing up originals first. Full recipe, exact plot call shapes and the stale-figure scope table: `references/umap-embed-refresh.md`.
+
+Same-type-in-distant-islands is decided by evidence, not aesthetics: keep marker-supported labels and split/relabel only when marker evidence contradicts (naming口径 is a user decision point). See `references/annotation-error-patterns.md` "Label-dispute evidence" and run `scripts/cluster_label_evidence.py`. Likewise, colors interleaved between neighboring types along a known continuum (arterial↔capillary zonation: transition clusters carrying one side's program but the other side's canonical markers, with kNN edges crossing labels) are honest presentation the user accepts — do not relabel transition clusters to make colors tidy.
+
+### ❌ Locus multi-mapping artifact creates phantom clusters — never relabel to match it
+Homologous gene families (clustered protocadherins, olfactory receptors, histone clusters) can receive replicated multi-mapping counts: every locus gene becomes a near-copy of the same feature. The values are NEAR-identical (equal to 2 decimals, tiny per-gene unique reads), NOT byte-identical — an exact column-hash test misses them. When those genes enter the HVG set they stack variance (a 14-gene block = one feature counted 14x) and peel off isolated islands whose top DEG is the entire locus. Detection: near-perfect collinearity — all locus genes correlate ≈1 with each other AND with the cluster indicator (observed: 14 Pcdhα genes each corr=0.925 with the C21|C30 indicator vs 0.66 for the best real marker), 100%-vs-0% prevalence split against all other clusters, sibling subfamilies (e.g. Pcdhb vs Pcdha) negative, lineage markers still present. The island cells keep their true subtype program — labels stay marker-based (never rename a cluster to match the artifact); if the figure looks scattered, exclude the locus from HVG/PCA before re-embedding. Probe: `scripts/cluster_label_evidence.py --locus-prefix Pcdha`.
+
+### ✅ anndata write_h5ad fails on nullable-string columns
+Re-writing a run's h5ad (re-embed, overrides) raises `RuntimeError: anndata.settings.allow_write_nullable_strings is False` when raw/var carries a nullable-string column (e.g. `gene_barcode` in scTE outputs). Set `anndata.settings.allow_write_nullable_strings = True` before `write_h5ad`; write to `<path>.tmp` then `os.replace` so an interrupted write never corrupts the original.
+
+### ❌ Identity checks against `var` only — auto-h5ad `var` is the HVG subset
+`f['var']` in a mode_auto output holds ONLY the HVGs used for clustering
+(e.g. 3000 rows); "gene not in var" means "not an HVG", NOT "gene absent".
+Marker/identity/contamination probes must read `raw/X` + `raw/var` (full
+gene space) or they report false absences and silently zero the gene in
+fraction scores. `raw/X` is ALREADY log-normalized — score its values as-is;
+re-wrapping them in log1p(CPM) compresses away between-type signal. Pairings
+are fixed: `layers/counts` (true counts) with the 3000-row `var`, `raw/X`
+with `raw/var` (79k) — crossing the pairings mis-pairs gene indices and
+silently scores the wrong columns. String columns are HDF5 groups in three
+layouts — categorical `{categories, codes}`, nullable `{values, mask}`
+(index key e.g. `gene_barcode`), or a plain dataset; the reader must handle
+all three.
+
+### ❌ Per-cell marker-score classifiers as the adjudicator (ceiling ~0.8 on snRNA)
+Deciding per cell "which type is this" by comparing mean marker scores fails
+systematically on single-nucleus data and must not drive bulk relabeling:
+plain z-means bias toward RARE types (a dropout gene contributes a large
+negative z), un-centered scaling biases toward ABUNDANT types (ambient
+transcripts score everywhere), and clipped-z (max(z,0)) fixes both but caps
+at ~0.8 core accuracy from genuinely shared genes (Tagln/Acta2/Dcn/Aqp1/
+Klf2/Ppp1r12c are real in more than one type). Signature sets must drop
+shared genes and, for supertypes ("Myofiber"), use genes universal to all
+subtypes — fast/slow-specific genes make each subtype under-express half its
+own signature. Adjudicate at BLOCK level instead: DBSCAN-split the cluster,
+print a per-gene core-vs-block table (tight markers only), move a block only
+when its own-type markers collapse to ~0 AND its out-of-cluster kNN majority
+agrees; any classifier used as evidence must first pass a core-accuracy gate
+(≥0.95 on DBSCAN cores) or it reports without moving anything. When the user
+flags several panels as 同类毛病, audit ALL clusters in one pass (block census
++ identity table per cluster) instead of fixing one panel per round trip, and
+the verdict accounting must SUM to n_cells (core-keep / block-moved /
+scattered-kept) — an audit that leaves cells undecided is unfinished.
+Reusable CLIs now live in the repo —
+`src/scRNAseq/scripts/python/utils/cluster_identity_adjudication.py
+audit|adjudicate` (DBSCAN blocks, per-block evidence table, kNN-vote moves,
+dry-run) and `knn_basin_sweep.py` — use them instead of rebuilding probes per
+session.
+
+### ❌ Trusting vision output for UMAP geometry claims
+The vision model misjudges cluster region membership on UMAP panels (reports
+a scattered cluster as compact, invents or misses second islands). Use it to
+read LABELS printed on figures; adjudicate geometry numerically — kmeans
+split of the cluster's UMAP coords + radius-1.0 neighborhood census + kNN
+edge composition — before claiming where cells sit or that a panel is clean.
 
 ### ❌ Cluster counting as structural check (violates biology)
 Same cell type in multiple clusters is NORMAL (proliferating vs quiescent
@@ -262,8 +328,8 @@ Backup version that produced good results:
 1. Save current detect_n_pcs fix: `git show HEAD:path | sed -n 'start,endp' > /tmp/backup.py`
 2. `git checkout <commit> -- modules/scanpy/bin/scRNAseq.py`
 3. Re-apply detect_n_pcs patch on top (old version lacks it)
-4. Note: old version uses `--max-iterations` not `--max-recluster-rounds`
-5. Old version may lack `--species`, `--skip-te` — check argparse
+4. Param names differ per version: `bed1b16` uses `--max-iterations`, `--species`, `--skip-te`; main uses `--max-recluster-rounds`; `f6d3415` lacks `--species`/`--skip-te` — use `bed1b16`, never `f6d3415`
+5. After restore + patch, commit and push before testing
 
 The orchestrator adds complexity, LLM non-determinism, and often overrides
 correct program annotations. User feedback: "当前AI主导的注释效果还是太一般了".
@@ -271,14 +337,6 @@ correct program annotations. User feedback: "当前AI主导的注释效果还是
 **Design preference**: Keep it simple. Program scoring (if used) drives
 annotations. LLM handles only ambiguous cases. No orchestrator checkpoint.
 
-**Version restoration workflow** (when reverting to an old commit):
-1. Save current detect_n_pcs fix: `git show HEAD:path | sed -n 'start,endp' > /tmp/backup.py`
-2. `git checkout <commit> -- modules/scanpy/bin/scRNAseq.py`
-3. Re-apply detect_n_pcs patch on top (old version lacks it)
-4. Note: `bed1b16` uses `--max-iterations`, `--species`, `--skip-te`
-5. Main branch uses `--max-recluster-rounds` (different param name)
-6. `f6d3415` lacks `--species` and `--skip-te` — use `bed1b16` instead
-7. After restore + patch, commit and push before testing
 Program scoring confidence=high clusters (score≥1.5, margin≥0.3, PMID
 verified) can still be overridden by the CP orchestrator. Example: CP
 changed Granulosa_Cell to Theca_Cell despite program confidence=high.
@@ -330,17 +388,104 @@ gene names (TAGLN observed). The outer try/except catches it, so pipeline
 continues, but results are lost. Root cause: missing null checks in XML
 parsing loop. See `references/pubmed-query-pitfalls.md`.
 
-### ❌ Manually setting LLM env vars when running locally
-scRNAseq.py does NOT read LLM config from environment variables.
-argparse defaults are empty strings — you MUST pass all four LLM flags explicitly:
-`--llm-method openai --llm-model <model> --llm-api-key <key> --llm-base-url <url>`.
-The env vars (LLM_API_KEY, LLM_BASE_URL, LLM_METHOD) exist in the shell but
-the script ignores them. Use `"$LLM_API_KEY"` etc. in CLI to expand them.
+### ❌ LLM config: expand from shell env into the four explicit flags
+Treat the four LLM flags as REQUIRED CLI args — env fallback is not the
+contract (argparse help may advertise `env:` names, but empty CLI values
+fail with "Missing credentials", and `_call_openai`'s `model or "gpt-4o"`
+fallback makes a missing model even worse). The shell env holds the
+credentials in the user's `.bashrc` `LLM()` function (`LLM GLM` / `LLM
+mimo` exports LLM_METHOD/LLM_MODEL/LLM_API_KEY/LLM_BASE_URL). Launch
+recipe for background/systemd runs (a non-interactive shell does not
+source .bashrc):
+```
+eval "$(sed -n '/^function LLM()/,/^}/p' ~/.bashrc)" && LLM mimo
+: "${LLM_MODEL:?LLM_MODEL empty}"   # fail-loud check on all four
+echo "LLM_MODEL=$LLM_MODEL"        # model/endpoint only, NEVER the key
+... -L "$LLM_METHOD" -l "$LLM_MODEL" -Q "$LLM_API_KEY" -u "$LLM_BASE_URL"
+```
+Echo the model (not the key) into the log before the run — it is the
+first thing needed to diagnose a Step-0 empty result.
 
 ### ❌ Assume user wants pipeline re-run when discussing quality
 When the user says "annotation效果不好", they want to DISCUSS the problem
 first — not immediately re-run the pipeline. Ask what specific issues
 they see before proposing fixes or running tests.
+
+### ❌ Reusing QC thresholds across matrices of different count scale
+`-n/-U/-t` act as cluster-MEAN flags plus cell-level trimming, so retention is
+threshold-sensitive: on a matrix whose count scale changed (decontaminated
+counts, subset, downsampled) the calibrated thresholds can retain only a third
+of the cells — the drop is count scale, not quality. Before launching,
+compute per-cell pass rates of the thresholds on the ACTUAL input matrix; if
+combined retention falls below ~70%, stop and present the口径 fork (keep
+thresholds vs scale them) with the numbers before running. The check is
+scripted: `scripts/qc_threshold_check.py <matrix.h5ad> -n 800 -U 3000 -t 20`
+(chunked h5py, no scanpy needed — run inside scanpy.sif) prints medians, per-
+criterion pass rates and combined retention, and reports which criterion
+binds so the fork can name the threshold to scale.
+
+**Assay type is a count-scale source too.** Single-nucleus matrices are
+intrinsically low-content (median ~500 genes / ~1500 UMI with mt≈1% — a
+near-zero mt median is the nuclei signature) and whole-cell-calibrated
+thresholds (800/3000) can retain only ~10%: the same knobs feed the iter-1
+cluster-MEAN quality flags, so one over-strict threshold flags EVERY cluster
+and the gate removes most of the dataset in one round, whole cell types
+included. For a new tissue/assay the probe is mandatory: calibrate at the
+input distribution's knees (p10 genes / p5 counts → 300/500 on a
+median-528/1480 nuclei matrix keeps ~90%) and bias to retention when the
+complaint is over-filtering. Record calibrated values in
+`Params.scanpy.tissue_params.<tissue>.scanpy_auto.{min_genes,min_counts,max_pct_mt}`
+(scanpy.smk `scanpy_auto_param()` overlays flavor-level per tissue) instead of
+per-run CLI edits. The gate's low_quality flag text still quotes 800/3000
+(engine relabel convention — labels only, never the filter action); trust
+decision_log's actual removed-cell counts over the flag wording.
+
+**`-A/--auto-n-pcs` is BooleanOptionalAction with default=True** — omitting
+`-A` does NOT disable it (decision_log's `n_pcs` row shows what actually ran:
+"auto_n_pcs=true，实际每轮使用 11 PCs" is the tell). Disabling requires
+`--no-auto-n-pcs`; verify via that decision_log row after any run that should
+fix n_pcs. Small-population absorption (cells of a 100-400-cell type ending up
+inside a big type's cluster) is a kNN merge-basin effect: `n_neighbors=50`
++ leiden resolution in the basin welds fat-oxidation/bridge cells into small
+communities. Diagnose with a k×resolution sweep on the STORED X_pca_harmony
+(engine-identical `flavor="igraph", n_iterations=2, directed=False`) scored by
+true-population purity before burning an LLM run; pick a parameter inside a
+clean basin, not a single point.
+
+**Absorbed-cell amendment: relabel in place, never move coordinates.** When a
+small cluster contains absorbed foreign cells (bridge population — e.g.
+fat-handling myofibers merged into an adipocyte island): confirm identity in
+RAW gene space, then kmeans-split the cluster's UMAP coords and reassign the
+foreign lobe per kNN majority vote among its OUT-of-cluster neighbors
+(fallback: UMAP-nearest other cluster) — moving `leiden`, `cell_type` AND
+`llm_label` together so the cluster→type report mapping stays 1:1. A bridge
+population is a STATE, not a subtype: require distinct program + specific
+reproducible markers + stable own cluster + known biological entity before
+naming one. Never edit UMAP coordinates to tidy a figure — that falsifies
+data; traceability comes from a decision_log amendment entry + refreshed
+figures. Full recipe: `references/post-hoc-cluster-amendment.md`.
+
+**Refreshing marker panels after a cluster amendment reuses the report's
+marker genes verbatim — never recompute them.** The panels' genes come from
+`audit_report.json` `key_markers` (literature-verified, per-gene PMIDs in
+`table/references.tsv`) and are exactly what the original PNGs print on their
+subplots; re-deriving via DEG would swap curated identity markers for
+expression artifacts. Regenerate with `ScanpyPlotter.plot_markers(adata,
+annotations, canonical_map=ctx['tissue_cell_types'])` + re-run
+`rank_genes_groups(method='wilcoxon', use_raw=True)` only for the DEG-display
+figures (`annotate_rank_genes_groups`/`annotate_deg_dotplot`), which are stale
+by definition once membership changes. Note `tissue_cell_types` carries
+UPPERCASE human symbols that are absent from mouse `var_names` and get
+skipped with a warning — the panels then fall back to `key_markers`, which is
+the intended source anyway.
+
+**When the user asks to refresh a figure, the existing PNG is the spec.**
+Marker panels print their gene names on every subplot — read them off the
+image and pin the refresh to them; do not re-derive content from data and do
+not run provenance archaeology (code paths, LLM responses) when the artifact
+itself answers the question. Verify the refreshed figure against the old one
+before reporting, and keep the turnaround tight — a refresh is an execution
+job, not an investigation.
 
 ### ❌ Xiaomi mimo API rate limiting after ~10 LLM calls
 Each cluster annotation = 1 LLM call + 3-5 PubMed calls. With 19 clusters,
@@ -354,11 +499,6 @@ consumed the first call, and the remaining18 calls were spaced enough.
 **Mitigation**: Each LLM call takes2-3 minutes (LLM generation + PubMed
 verification). Total run time ~50 minutes for19 clusters. The spacing
 helps avoid429 but doesn't eliminate it.
-
-### ❌ Env-var fallback for LLM config
-scRNAseq.py does NOT implement env-var fallback. argparse defaults are
-empty strings. If CLI values are empty, the LLM calls will fail with
-"Missing credentials". Always pass all four LLM flags explicitly.
 
 ### ❌ PMID pre-check needed for program-confident branches
 Program-scored clusters (score≥1.5) also need PubMed verification.
@@ -456,6 +596,42 @@ is empty `{}`. Log: "CP decision: correct_annotations" but NO "CP applied:".
 
 Fix: strengthened prompt JSON template + auto-correct fallback when empty.
 
+## Why auto output is fragmented / low-quality cells persist
+
+Two auto-mode behaviors explain the two most common quality complaints.
+When the user reports either, diagnose these before re-running.
+
+**Fragmentation ("粉碎"): the continuity check RAISES resolution and short-circuits the over-clustering fix.**
+`_check_cluster_continuity` (Step 3.5) flags clusters whose UMAP coords have a
+gap > 2.0 with both sides ≥5% of cells. Its ONLY remedy is
+`new_resolution = min(resolution * 1.5, 1.5)` → `outcome=recluster_continuity`
+→ `continue`. Raising Leiden resolution makes MORE, smaller clusters — the
+opposite of de-fragmenting. Crucially this branch `continue`s to the next
+iteration BEFORE the separation check (Step 3.75), which is the path that
+LOWERS resolution when it sees over-clustering (same cell_type in distant
+clusters, Jaccard>0.3). So every discontinuity ratchets resolution up
+(e.g. 0.8→1.2→1.5, capped at 1.5) and the over-clustering correction never
+fires → monotonic fragmentation. Often the flagged "discontinuity" is really
+doublets or the same type sitting in two places — higher resolution cannot fix
+that. Fix = clean non-auto re-cluster + per-cluster annotation (see
+`scanpy-scrnaseq-reclustering`), NOT more resolution. Continuity's remedy is
+hardwired to one action; there is no drop/re-embed/merge branch.
+
+**Contaminant / doublet cells persist: the filter only catches low-metric
+clusters, and only trims individual cells.**
+`_analyze_cluster_quality` sets `should_filter = bool(flags)`, where `flags`
+come only from (a) cluster-MEAN QC (`low_genes` mean<800, `low_counts`
+mean<3000, `high_mt` mean>20) and (b) the LLM's `quality_flag`
+(ribosomal/unannotated/low_quality/unknown). Doublets, cross-tissue
+contamination (e.g. cardiomyocyte in lung), and ambient-RNA clusters have
+HEALTHY QC metrics and a confident LLM label — the suspicion lives only in
+free-text `reasoning`, which the filter never reads → `flags` empty → kept.
+And `filter_mode` is `"cell"` (not `"whole_cluster"`) by default, so even a
+flagged cluster only loses the individual cells that fail QC (a ribosomal
+cluster of 820 loses 17). Whole-cluster removal (`filter_mode="whole_cluster"`)
+exists but `_analyze_cluster_quality` never sets it. Net: auto leaves
+contaminant/doublet populations in and defers the drop/keep call to the human.
+
 ## Output Files
 
 - `<output>.h5ad` — annotated AnnData
@@ -477,6 +653,11 @@ Fix: strengthened prompt JSON template + auto-correct fallback when empty.
 - `references/name-normalization.md` — cross-tissue cell type name normalization
 - `references/mixed-identity-detection.md` — holistic marker evaluation
 - `references/scte-auto-npcs-fix.md` — auto-n-pcs returns 10-14 on scTE data (diagnosis, workarounds, proposed fixes)
+- `references/umap-embed-refresh.md` — re-embed UMAP + consistent refresh of all UMAP-coordinate figures
+- `references/post-hoc-cluster-amendment.md` — absorbed-cell relabel surgery: evidence checklist, kNN vote, figure refresh, decision_log entry
+- `references/annotation-error-patterns.md` — LLM mislabel catalogue + label-dispute evidence procedure
+- `scripts/cluster_label_evidence.py` — marker stats / kNN mixing / locus-artifact probe for label disputes
+- Omics repo `src/scRNAseq/scripts/python/utils/` — `cluster_identity_adjudication.py` (audit/adjudicate CLI), `knn_basin_sweep.py` (k×res basin sweep), `h5ad_annot_io.py` (multi-layout readers + GeneSpace scoring): shared adjudication machinery, prefer over one-off probes
 
 ## Rules
 

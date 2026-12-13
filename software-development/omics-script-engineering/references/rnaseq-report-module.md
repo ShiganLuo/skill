@@ -126,18 +126,38 @@ func_gsea_csv = expand(outdir + "/function/{contrast}/GSEA/TEcount_Gene_GSEA.csv
    - `InputFiles` sheet: all input file paths with existence check
    - One sheet per Venn intersection (e.g. `Venn_gene_up`): feature IDs shared across all contrasts
 
-### Venn diagram via venn.py
+### Venn/UpSet production: modules/overlap (report consumes only)
 
-Uses `src/common/plot/Python/venn.py` (imported via sys.path, see `references/run-block-script-extraction.md`).
+Venn/UpSet computation, its figures, and the intersection lists are produced by
+the `modules/overlap` module (`bin/venn_intersects.py`, with its own bundled
+`bin/venn.py` copied verbatim from `src/common/statistics_plot/Python/venn.py`).
+The report only consumes those products via `--venn-dir` (empty = skip Venn
+slides); `build_venn_slides(prs, venn_dir, lang)` reads `venn_<panel>.png` and
+`venn_<panel>_shared.tsv` from that dir and returns
+`Dict[str, List[str]]` mapping sheet_name -> sorted shared feature IDs.
+Do NOT move computation back into generate_report.py, do NOT recreate a
+missing `src/common/plot/Python` tree, and do NOT pip-install the `venn`
+package.
 
+- Panels: `gene_up`, `gene_down`, `te_up`, `te_down`; shared-list column is
+  `Feature_Name` (gene symbols).
 - 2-6 contrasts: `venn_lib.get_labels(sets, fill=["number"])` + `venn_lib.vennN(labels_dict, names=labels)`
 - 7+ contrasts: UpSet-style bar chart fallback (pairwise intersection sizes)
 - Titles: English by default ("Gene Up", "Gene Down", "TE Up", "TE Down")
-- `build_venn_slides()` returns `Dict[str, List[str]]` mapping sheet_name -> sorted shared feature IDs (gene symbols)
+- If `import venn` fails in the overlap env, the plotting SILENTLY falls back to the pairwise
+  UpSet bar chart, which degenerates to a single "Intersection Size" bar with
+  exactly 2 contrasts — a deck whose Venn slides show lone bar charts means
+  the import failed at generation time. After any env change, confirm
+  the slides carry overlapping-circle Venns, not just that generation exited 0.
+- Venn slide headers reuse the `de_detail` i18n key ("差异表达图谱"), which
+  names the DE plot slides — a title naming the wrong chart family. Give each
+  chart family its own title key when adding slide types.
+- Excel sheets keep the `Venn_<panel>` names (e.g. `Venn_gene_up`): delivered
+  workbook compatibility outranks the sheet=smk-input-name convention.
 
 ### Gene source: .name.tsv (gene symbols), NOT updown.tsv (Ensembl IDs)
 
-Gene/TE sets for Venn diagrams come from `TEcount_Gene.name.tsv` and `TEcount_TE.name.tsv` (NOT `TEcount_*_updown.tsv`). The `.name.tsv` files use gene symbols (first column `gene_name`) instead of Ensembl IDs, and do NOT have a `sig` column. Filter by significance using the SAME thresholds as `DESeq2.r ScreenFeature` (default `lfc_cut=0.58`, `padj_cut=0.05`):
+Gene/TE sets for Venn diagrams come from `TEcount_Gene.name.tsv` and `TEcount_TE.name.tsv` (NOT `TEcount_*_updown.tsv`), loaded by `modules/overlap/bin/venn_intersects.py::load_updown_sets`. The `.name.tsv` files use gene symbols (first column `gene_name`) instead of Ensembl IDs, and do NOT have a `sig` column. Filter by significance using the SAME thresholds as `DESeq2.r ScreenFeature` (default `lfc_cut=0.58`, `padj_cut=0.05`):
 
 ```python
 lfc = pd.to_numeric(df["log2FoldChange"], errors="coerce")
@@ -247,7 +267,7 @@ prefix = "{}.".format(name)
 
 ## Pitfall: venn.py global matplotlib figure state
 
-`venn.py` uses `plt.figure(0, ...)` with a fixed figure number 0 internally. When called multiple times in sequence (e.g. 4 Venn diagrams for gene_up, gene_down, te_up, te_down), the global figure state leaks between calls and can corrupt subsequent matplotlib figures.
+`venn.py` uses `plt.figure(0, ...)` with a fixed figure number 0 internally. When called multiple times in sequence (e.g. 4 Venn diagrams for gene_up, gene_down, te_up, te_down in `venn_intersects.py`), the global figure state leaks between calls and can corrupt subsequent matplotlib figures.
 
 **Fix**: Wrap every venn.py call with `plt.close("all")` before and after:
 ```python

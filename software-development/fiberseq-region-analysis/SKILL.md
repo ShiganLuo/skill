@@ -46,6 +46,22 @@ follow them instead of writing new quant code.
   candidate loci — see "Candidate-locus fiberbrowser runs",
   references/mei-sv-variant-verification.md, and the curated gene set in
   references/genome-stability-genes.md.
+- Quantifying accessibility/methylation AT TE insertion sites (MEI events)
+  or any event-locus set ("TE插入位点,染色质开放性如何?DNA甲基化如何?"):
+  window each breakpoint ±250bp -> te_modification.py (m6a + cpg) /
+  quant_matrix.py per sample + a per-aligned-base normalization pass, then
+  compare against matched random windows AND paired carrier-vs-empty-site
+  within the same loci. Working recipe + scripts:
+  `fiberseq_analysis/mei_mod/` (build_mei_regions.py, norm_aligned_bases.py,
+  cpg_sites.py, aggregate.py, old_new_compare.py). Note the inserted
+  sequence itself is CIGAR I and absent from reference-coordinate element
+  BEDs — only the flanking reference context is measurable.
+- Haplotype-bias analysis: testing hap1 vs hap2 (allele-specific)
+  presence/density over a phased sample's per-haplotype element BEDs
+  ("这个 haplotype 目录能看出什么", haplotype_diff re-runs): block-level
+  molecule counting, dual region axes, per-region Fisher + BH with QC
+  invariants. Working recipe + scripts: `fiberseq_analysis/haplotype/`.
+  Workflow, QC gates and deliverable spec: references/haplotype-bias-analysis.md
 
 ## Always-on rules
 
@@ -74,7 +90,10 @@ follow them instead of writing new quant code.
 - **n=1 per group means descriptive comparison only**: diff/log2fc, per-region
   scatter, class means. Any across-region test (Wilcoxon signed-rank) must be
   labeled region-level consistency, never sample-level significance — state
-  this in the table header and README. A private-event catalog between two
+  this in the table header and README. Report the effect size (mean/median
+  paired diff) beside every region-level p — a sub-percent consistent shift
+  is not a sample-level effect — and a signal seen in only one of several
+  individuals is reported as non-replicated and excluded from conclusions. A private-event catalog between two
   unrelated individuals IS a polymorphism catalog: before follow-up, screen
   somatic mosaicism by allele fraction, and when the catalog's SIZE is
   questioned prove the polymorphism interpretation with the supp_vec-width /
@@ -84,9 +103,18 @@ follow them instead of writing new quant code.
   normalization artifacts, pivot to single-molecule-specific signals
   (mosaic burden, per-fiber epigenetic variance, telomere tract length from
   reads) instead of digging deeper into mean comparisons.
-- **Headline metrics depend on region scale.** Fiber-presence fractions
-  (percent_accessible / nuc_occupancy / fire_frac) saturate near 1 whenever
-  the region is much longer than a fiber; for kb–Mb region classes compare
+  The curated shortlist is in references/genome-stability-genes.md
+- **Headline metrics depend on region scale AND input semantics.**
+  Fiber-presence fractions (percent_accessible / nuc_occupancy / fire_frac)
+  saturate near 1 whenever the region is much longer than a fiber — and
+  degenerate to EXACTLY 1 on any input where presence is judged by record
+  span instead of the calls inside the record (ft extract BED12 is one
+  record per alignment with real calls in interior blocks, so span-overlap
+  presence ≡ coverage even on sub-kb regions). Check for identity values
+  (percent_accessible == 1.0 in ~100% of rows) before trusting an engine
+  presence metric; if degenerate, recount presence at block level per
+  molecule (references/haplotype-bias-analysis.md) instead of rerunning the
+  same engine. For kb–Mb region classes compare
   `m6a_per_fiber`, `mcpg` (marks/kb) and `msp_pooled_frac` instead, and
   always carry `n_fibers` — classes with sparse unique mapping (telomeric
   tracts: ~2 fibers/region) are noise, say so in the report. **These mark-density metrics are NOT normalized by coverage or fiber span** (`mcpg` = marks/region-kb, `m6a_per_fiber` = marks per covering fiber): where one sample has fewer spanning fibers — often because the other carries a structural gap there — the deeper side shows inflated "hyper" signal (a 3.4x "hypermethylation" collapsed to 0.94x after per-aligned-base normalization). Before claiming any group difference in mark density, recompute marks per ALIGNED BASE and report the fiber-count ratio (recipe: references/mod-density-verification.md); an effect that vanishes after normalization is a depth artifact and its paired region-level p-value goes with it.
@@ -246,6 +274,26 @@ figure.
 
 ## Pitfalls
 
+- **Before launching any genome-scale scan, extrapolate runtime from the observed throughput of a smaller run and compare against existing aggregates.** If the extrapolation exceeds ~30 min, prefer the existing genome-wide tracks (fiberseq_analysis/track m6a_density/accessibility bigWigs, FIRE peak beds, coverage bigWigs) via interval stats (bw_signal.py pattern in fiberseq_analysis/mei_mod/) — uniform per-bp metric across region sets, cross-set comparisons in minutes. Full per-fiber engine scans (te_modification) are justified only when per-fiber granularity is actually consumed (e.g. carrier-vs-empty pairing) AND the locus count is manageable (~1e5, not 1e6+). A 130k-locus scan taking 2h means a 4M-locus scan is a week — do the division before launching, not after. Self-added scope (extra contrast panels) is optional: price it with existing tracks or ask the user first, never at core-deliverable cost.
+- **te_modification.py `--group-samples` now takes JSON**
+  (`'{"youth": ["s1"], "aged": ["s2"]}'`); old run receipts show a
+  `youth:s1,aged:s2` colon format the parser now rejects.
+- **Per-locus marks/aligned-bases densities break on alignment-hole loci.**
+  Spanning reads whose clamped get_blocks() contribute 0 bases to a window
+  (reads crossing deletion gaps/assembly gaps) yield aligned_bases=0 or tiny
+  denominators -> inf / absurd marks-per-Mb outliers that destroy MEANS.
+  Gate aligned_bases >= window/2 and report per-base densities as
+  median±IQR; the same holes are invisible to mark BEDs (marks come from
+  aligned blocks), so the raw per-fiber metric stays finite — only the
+  normalized ratio explodes.
+- **Carrier-vs-empty comparisons at polymorphic insertion sites need the
+  baseline correction**: the two samples differ genome-wide in mark density
+  (e.g. one has ~8% more m6A calls everywhere), which mimics an insertion
+  effect. Subtract the same sample pair's delta measured over background
+  windows from the paired per-locus delta; a symmetric corrected effect in
+  both event directions = the presence of the TE, not the group label
+  (mei_mod summary/carrier_effect.tsv pattern).
+
 - **Inverted data y-axis + `transAxes` text = mirrored labels.** When rows are
   drawn with `set_ylim(n, 0)` (first row on top) but brackets/labels are placed
   via `transform=ax.transAxes`, axes fractions grow UPWARD — a naive
@@ -313,6 +361,28 @@ figure.
 - **When class-averaging binned profiles across regions, aggregate by
   position->values dict (linear)**: per-position `np.where` matching across
   curves is O(n^2) and hangs on 34k-bin megabase regions.
+- **ft extract BED12 = one record per ALIGNMENT; real calls are the
+  interior blocks.** The first block has size 0 and the last size 1 —
+  fibertools-rs sentinel blocks; count calls from `blocks[1:-1]` only.
+  Split/supplementary alignments repeat the read name (~1.4% of molecules),
+  so presence counts must de-duplicate by read name (one molecule counts at
+  most once per region) while call counts count every block (the split
+  records are real distinct call sets). Judging presence by the record's
+  span marks every covering molecule "present" — degenerate metrics and
+  Fisher tests that can never fire.
+- **Attribute pooled-BAM signals (FIRE calls) to haplotypes only within the
+  region's spanning-molecule set.** Read-name assignment from pooled output
+  pulls in molecules whose alignment AT THAT LOCUS is absent from the
+  phased hap BEDs (the name appears at other loci), inflating the signal
+  count above the region's molecule count — scipy fisher_exact then raises
+  "All values must be nonnegative". Intersect at add time (x ≤ n per region
+  per metric) and verify that invariant on the output table before testing.
+- **Per-region p-values over millions of regions: stream and array, never
+  dict.** Holding region rows or id→index dicts for >5M regions exceeds the
+  ~4GB worker cgroup; stream the table twice (once to test, once to write),
+  keep numeric columns in numpy arrays, and map row ids with a numpy int64
+  lookup array (`lut[lid] = k`). Price scipy fisher_exact at ~75 µs/call
+  before choosing region axes: two 5.5M-window metrics ≈ 45 min sequential.
 - **Element subset extraction must de-duplicate by (chrom,start,end,name)**:
   a long fiber record can overlap two disjoint query intervals, and a
   duplicated record double-counts its m6A blocks / mCpG marks in the engines

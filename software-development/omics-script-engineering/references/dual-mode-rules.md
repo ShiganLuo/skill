@@ -54,6 +54,21 @@ rule build_index:
    (not a directory), use the exact file path rather than `directory()`.
    Better for Snakemake dependency tracking.
 
+## Method-variant rules: one rule, method carried by the output name
+
+When two rules share one input function and one engine and differ only in
+which METHOD (figure type) they render for the same unit x set, merge them
+into ONE rule whose output stem carries the method:
+`.../{cell_type}/{set}/{stem}.png` with
+`wildcard_constraints: stem="(method_a|method_b)"`. A policy/selection
+table whose rows hold the deciding statistics names the stem per row; the
+`*_targets` function builds target paths through the same row->stem
+mapping; the input function validates the row's method matches the
+requested stem and passes the engine's `--figures` flag accordingly.
+Output paths and filenames stay unchanged. The two-rule form is
+duplicate boilerplate that drifts and leaves the user guessing which rule
+owns a delivered file.
+
 ## Example: scTE module
 
 - `scTE_build` CLI: `-gene <gtf> -te <bed> -g other` for local, `-g hg38` for download

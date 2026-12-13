@@ -388,6 +388,62 @@ island, the clustering is correct — the "scattered" perception comes from
 rare cell types being far from the dominant cluster (e.g. T cells next to
 granulosa cells).
 
+## Measure Fragmentation with Connected-Components, Not Vision or Cluster Count
+
+When the user says a cell_type UMAP is "粉碎 / shattered", MEASURE it — do NOT
+infer which types are split from a vision pass or from the leiden crosstab.
+Both mislead:
+- Vision frequently hallucinates 2-blob splits (reported B cell / Lymphatic EC /
+  Arterial EC as split when the data said 1 contiguous island) and misses small
+  stray islands.
+- A cell_type spanning N leiden clusters is often ONE contiguous UMAP island
+  (over-clustering interleaves clusters in the same region) — so cluster count
+  overstates fragmentation.
+
+Ground truth = connected-components on the UMAP coords of each cell_type
+(radius graph, e.g. 1.5 UMAP units). `islands>1` with a real gap = fragmented;
+`islands==1` = visually whole regardless of how many leiden clusters it spans.
+
+### Merging cluster IDs does NOT de-fragment a cell_type-colored UMAP
+The cell_type UMAP is colored by `cell_type`, which is already uniform across
+same-type subclusters. Re-assigning cluster IDs (merging C11→C10) moves no
+points and changes no colors → the PNG is pixel-identical. So "merge the
+over-clustering groups" is a NO-OP for that figure when the groups already form
+one contiguous island. Real visual fragmentation is fixed only by:
+1. relabeling / dropping stray far-islands (doublets, contamination), or
+2. resolving collapsed subtypes so each spatial block gets its own label, or
+3. re-embedding (re-run).
+
+So before proposing a fix: run the connected-components measurement, identify
+which cell_types have spatially-SEPARATE islands (the real 粉碎), and target
+those — not the multi-cluster same-type groups.
+
+## Absorbed vs Scattered: "这个聚类的一部分细胞在其它簇领地"
+
+Three causes look identical in a marker panel: true cells scattered into
+other clusters, foreign cells absorbed INTO the focus cluster, and
+shared-program genes genuinely expressed by neighbors (per-gene colorbar
+scaling saturates moderate expression). Vision cannot tell them apart and
+its panel geography is unreliable. Run the two-direction cell-level probe
+in `references/absorbed-vs-scattered.md` and report numbers for BOTH
+directions before naming a cause; use `scripts/h5ad_probe.py` for the h5py
+reads.
+
+## 块级排查:“leiden 编号和 UMAP 位置分离”(簇内异源块)
+
+一个簇的少数细胞成块坐在其它簇的 UMAP 地盘里(异源混入/误标),或同型块被
+合并盆地/ambient 桥掰到别处。流水线 continuity_check(1D 最大空隙法)对小块
+和“坐在邻居群内但沿轴无空隙”的块会报 0 —— 它的干净结论不清除这个现象,
+逐块排查照做。完整流程、判定表、交付布局见 `references/block-identity-audit.md`;
+工具用仓库内 `cluster_identity_adjudication.py` + `h5ad_annot_io.py`,勿另写探针。
+
+排查前先查坐标层溯源:h5ad `uns` 可能带展示层手术(`umap_layout_adjust`、
+`obsm["*_pre_*"]`、备份 h5ad),变形过的坐标恰好会把要找的分离块挪走或藏掉——
+当前坐标与变形前坐标各排一遍,报告写明实际审计的文件与坐标键(组织级 h5ad
+路径可能是指向 decont 对象的符号链接)。成块之外还有单细胞级脱群(孤岛、
+深嵌他群的错标细胞):用 d_own vs d_oth 判据,勿用最近邻距离扫描——
+同参考的"单细胞级脱群/孤岛排查"节含判定表、删/改标签三分与执行坑。
+
 ## Diagnostic Checklist (Save Before Fixing)
 
 Before modifying any code, capture:
@@ -415,6 +471,8 @@ Scripts and results belong in the SAME directory (per project convention).
 
 ## Reference Files
 
+- `references/absorbed-vs-scattered.md` — cell-level two-direction probe
+- `references/block-identity-audit.md` — 块级分离/异源排查:工具、判定表、坐标层溯源、交付布局
 - `references/case-ovaries-2026-09-16.md` — full ovaries case study: 12→21 cluster recovery, log transcripts, before/after
 - `references/case-ovaries-v8-discontinuity-fix.md` — spatial discontinuity detection: early exit bug, min_side_pct fix
 - `references/case-ovaries-v9-v10-marker-priority.md` — Oocyte loss, stress gene misannotation, marker priority rule, plot_markers rewrite

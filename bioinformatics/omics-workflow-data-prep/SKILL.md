@@ -94,7 +94,7 @@ Tab-separated with columns:
 sample_id	data_id	design	fastq_1	fastq_2	workflow
 ```
 
-- `design`: controls how samples are paired for comparison. Two modes:
+- `design`: controls how samples are paired for comparison. IGNORED ENTIRELY when `run.py --comparison <file>` is given (explicit comparison JSON wins). Two modes otherwise:
 
 ### Design mode A — Grouping (MERIP / RNAseq)
 Plain group name derived from sample_id by stripping replicate suffixes (`-1`, `_Rep2`, etc.).
@@ -124,6 +124,50 @@ Key rules:
 - If no ctrl matches an exp tag → warning logged, that exp is skipped
 
 See `references/design-pairing.md` for full examples and edge cases.
+
+### Comparison file mode (`run.py --comparison`) — explicit per-comparison roles
+
+When one sample must be control in one comparison and experiment in another
+(2×2 factor designs, role flips), the design column CANNOT express it (one
+value per sample = one global role). Instead pass `--comparison
+cmparisons.json` to run.py: the design column is then skipped entirely and
+group_pairs are built from the JSON file.
+
+Format (dict form, same shape as `Params.sv.comparisons`; or list form with a
+`comparison_id` field per object):
+
+```json
+{
+  "<comparison_id>": {
+    "control_samples": ["..."],
+    "experiment_samples": ["..."],
+    "control_group_name": "...",
+    "experiment_group_name": "..."
+  }
+}
+```
+
+- group name fields are optional: fallback to the meta `group` column, then
+  `<comparison_id>_ctr` / `<comparison_id>_exp`.
+- Sample names must exist in meta (mismatch raises with the known names);
+  same sample both sides of ONE comparison raises; duplicates warn.
+- Field keys match case/punctuation-insensitively (`ctrl`/`ctr`,
+  `exp`/`experimental` aliases accepted).
+- Side effect: sample_pairs pair each experiment with the FIRST control of
+  its comparison (build_design_pairs parity).
+
+See `workflow/Omics/assests/test/meta_tsv_filling.md` (comparison JSON
+section) and `assests/test/comparison_example.json`.
+
+Config-layout note (2026-11 sample_params split, docs/sample-params-split.md):
+sample-derived fields (samples/paired_samples/ip_samples/raw_files/paired_design/
+comparisons/...) live under top-level `sample_params`; `Params.workflow` keeps
+only control/IO fields (aligner/trimmer/counters/indir/outdir/logdir/...).
+Contrast definitions use ONE field `sample_params.comparisons`
+(`{organism: {contrast: {control_group_name, experimental_group_name,
+control_samples, experimental_samples}}}`) — the legacy trio
+Params.sv.comparisons / Params.DESeq2.group_pairs / Params.function.group_pairs
+is removed; hand-fill there is ignored.
 
 - `fastq_1` / `fastq_2`: absolute paths to paired-end fastq files
 - `workflow`: e.g., `PeakCalling`

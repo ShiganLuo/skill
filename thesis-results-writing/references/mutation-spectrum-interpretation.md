@@ -27,7 +27,9 @@ support, and when per-signature numbers are untrustworthy.
   and a contribution cutoff (e.g. 2%) can prune the true best match while
   its mass lands on lookalikes.
 - Degeneracy fingerprints: many fitted signatures each < 20% exposure;
-  top signatures not reproducible across replicates; refit cosine-to-data
+  top signatures not reproducible across replicates OR across callset
+  rescopes (a filter change reshuffles which family member tops the fit
+  while family-level fractions move far less); refit cosine-to-data
   ~1.0 regardless of candidate set. Never cite per-signature proportions
   from such a fit.
 - Diagnostics required before any per-signature claim: the signature-vs-
